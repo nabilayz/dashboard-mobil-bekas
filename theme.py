@@ -31,4 +31,4 @@ def tajuk_halaman(judul: str, deskripsi: str, penanda: str) -> None:
     st.markdown(f'''<section class="page-heading"><div class="eyebrow">{penanda}</div><h1>{judul}</h1><p>{deskripsi}</p></section>''', unsafe_allow_html=True)
 
 def footer() -> None:
-    st.markdown('''<footer class="site-footer"><strong>Di Balik Harga Mobil Bekas</strong> — Dashboard pembelajaran berbasis data listing. Grafik dan estimasi menggambarkan harga penawaran; kondisi fisik, riwayat servis, dan negosiasi tidak seluruhnya tercakup dalam model.</footer>''', unsafe_allow_html=True)
+    st.markdown('''<footer class="site-footer"><strong>Di Balik Harga Mobil Bekas</strong> — Data source: Carmudi Indonesia</footer>''', unsafe_allow_html=True)
