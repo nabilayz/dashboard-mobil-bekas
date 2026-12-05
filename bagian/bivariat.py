@@ -1,10 +1,18 @@
+
 import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-from scipy.stats import gaussian_kde
 import streamlit as st
+
+from scipy.stats import gaussian_kde, spearmanr
+
 from utilitas import WARNA, angka, rupiah_juta
+
+
+# =========================================================
+# 1. KONFIGURASI
+# =========================================================
 
 LABEL_TRANSMISI = {
     "Automatic": "Otomatis",
@@ -18,522 +26,839 @@ LABEL_BAHAN_BAKAR = {
     "Electric": "Listrik",
 }
 
-PALET_KURVA = [
-    "#6B7F59",  # Hijau zaitun
-    "#C04A3A",  # Merah bata
-    "#D49A4A",  # Cokelat keemasan / mustard hangat
-    "#2F4538",  # Hijau pinus gelap
-    "#7E9AB0",  # Biru keabu-abuan
-    "#A85C42",  # Terakota hangat
-    "#8FA876",  # Sage lembut
-    "#4A6B7C",  # Biru slate / teal muted
-    "#B87D3B",  # Amber / karamel
-    "#5E5468",  # Ungu keabu-abuan (muted plum)
-    "#96B09C",  # Hijau mint keabu-abuan
-    "#8C3B32",  # Merah marun gelap
-    "#C4B078",  # Khaki / pasir hangat
-    "#3A5248",  # Hijau hutan tua
-    "#64788C",  # Abu-abu kebiruan
-]
+PALET_KURVA = WARNA
 
 
-def _hex_ke_rgba(hex_color, alpha=0.25):
-    hex_bersih = hex_color.lstrip("#")
-    r = int(hex_bersih[0:2], 16)
-    g = int(hex_bersih[2:4], 16)
-    b = int(hex_bersih[4:6], 16)
-    return f"rgba({r}, {g}, {b}, {alpha})"
+# =========================================================
+# 2. HELPER DATA
+# =========================================================
 
+def _siapkan_data(df):
+    data = df.copy()
+
+    kolom_numerik = [
+        "price_juta",
+        "mileage_km",
+        "engine_cc_clean",
+        "year",
+    ]
+
+    for kolom in kolom_numerik:
+        if kolom in data.columns:
+            data[kolom] = pd.to_numeric(
+                data[kolom],
+                errors="coerce"
+            )
+
+    if "tipe_transmisi" in data.columns:
+        data["tipe_transmisi"] = (
+            data["tipe_transmisi"]
+            .replace(LABEL_TRANSMISI)
+        )
+
+    if "tipe_bahan_bakar" in data.columns:
+        data["tipe_bahan_bakar"] = (
+            data["tipe_bahan_bakar"]
+            .replace(LABEL_BAHAN_BAKAR)
+        )
+
+    return data
+
+
+def _korelasi_spearman(data, x, y):
+    pasangan = data[[x, y]].dropna()
+
+    if len(pasangan) < 3:
+        return np.nan, np.nan, len(pasangan)
+
+    if pasangan[x].nunique() < 2 or pasangan[y].nunique() < 2:
+        return np.nan, np.nan, len(pasangan)
+
+    hasil = spearmanr(pasangan[x], pasangan[y])
+
+    return hasil.statistic, hasil.pvalue, len(pasangan)
+
+
+def _kekuatan_korelasi(nilai):
+    if pd.isna(nilai):
+        return "belum dapat ditentukan"
+
+    absolut = abs(nilai)
+
+    if absolut < 0.20:
+        return "sangat lemah"
+    elif absolut < 0.40:
+        return "lemah"
+    elif absolut < 0.60:
+        return "sedang"
+    elif absolut < 0.80:
+        return "kuat"
+    else:
+        return "sangat kuat"
+
+
+def _interpretasi_korelasi(nilai, x_label, y_label):
+    if pd.isna(nilai):
+        return (
+            f"Hubungan antara {x_label} dan {y_label} "
+            "belum dapat disimpulkan dari data yang tersedia."
+        )
+
+    if nilai > 0:
+        arah = "positif"
+        penjelasan = (
+            f"Ketika {x_label} meningkat, {y_label} "
+            "cenderung ikut meningkat."
+        )
+    elif nilai < 0:
+        arah = "negatif"
+        penjelasan = (
+            f"Ketika {x_label} meningkat, {y_label} "
+            "cenderung menurun."
+        )
+    else:
+        arah = "tidak menunjukkan arah hubungan"
+        penjelasan = (
+            f"Tidak terlihat kecenderungan hubungan monoton "
+            f"antara {x_label} dan {y_label}."
+        )
+
+    kekuatan = _kekuatan_korelasi(nilai)
+
+    return (
+        f"Koefisien Spearman sebesar {nilai:.3f} menunjukkan "
+        f"hubungan {arah} dengan kekuatan {kekuatan}. "
+        f"{penjelasan}"
+    )
+
+
+def _format_juta(nilai):
+    return f"Rp {angka(nilai, 1)} juta"
+
+
+def _warna_kategori(kategori, index=0):
+    kategori = str(kategori)
+
+    if kategori == "Otomatis":
+        return PALET_KURVA[0]
+    if kategori == "Manual":
+        return PALET_KURVA[1]
+    if kategori == "Bensin":
+        return PALET_KURVA[0]
+    if kategori == "Diesel":
+        return PALET_KURVA[1]
+    if kategori == "Hibrida":
+        return PALET_KURVA[2]
+    if kategori == "Listrik":
+        return PALET_KURVA[3]
+
+    return PALET_KURVA[index % len(PALET_KURVA)]
+
+
+# =========================================================
+# 3. HELPER VISUALISASI
+# =========================================================
 
 def _overlapping_density(
-    df_plot,
-    category_col,
-    value_col,
-    orders,
-    palette,
-    color_map,
-    log_y,
-    x_label,
-    title,
-    height,
-    margin_b,
-    tick_angle=0,
+    data,
+    kolom,
+    kategori,
+    urutan=None,
+    log_y=False,
+    judul="Distribusi",
+    judul_x="Harga (juta rupiah)",
 ):
     fig = go.Figure()
 
-    valid_df = df_plot[[category_col, value_col]].dropna().copy()
-    valid_df[category_col] = valid_df[category_col].astype(str)
-    valid_df = valid_df[valid_df[value_col] > 0]
+    if urutan is None:
+        urutan = sorted(data[kategori].dropna().unique())
 
-    if valid_df.empty:
-        fig.update_layout(title=title, height=height, margin=dict(t=55, b=margin_b))
-        return fig
+    for i, nama in enumerate(urutan):
+        subset = data.loc[
+            data[kategori] == nama,
+            kolom
+        ].dropna()
 
-    if log_y:
-        work_vals = np.log10(valid_df[value_col].to_numpy(dtype=float))
-        x_min, x_max = np.percentile(work_vals, [0.5, 99.5])
-        if np.isclose(x_min, x_max):
-            x_min, x_max = work_vals.min() - 0.1, work_vals.max() + 0.1
-        grid_work = np.linspace(x_min, x_max, 250)
-        grid_display = 10**grid_work
-    else:
-        work_vals = valid_df[value_col].to_numpy(dtype=float)
-        x_min, x_max = np.percentile(work_vals, [0.5, 99.5])
-        x_min = max(0.0, x_min)
-        if np.isclose(x_min, x_max):
-            x_max = x_min + 10.0
-        grid_work = np.linspace(x_min, x_max, 250)
-        grid_display = grid_work
+        subset = subset[np.isfinite(subset)]
 
-    daftar_order = [str(o) for o in orders]
-    pakai_palet = PALET_KURVA if color_map is None else (palette or PALET_KURVA)
+        if log_y:
+            subset = subset[subset > 0]
 
-    for idx, cat in enumerate(daftar_order):
-        sub = valid_df[valid_df[category_col] == cat][value_col].to_numpy(dtype=float)
-        if len(sub) == 0:
+        if len(subset) < 3 or subset.nunique() < 2:
             continue
 
-        color = (
-            color_map[cat]
-            if color_map is not None and cat in color_map
-            else pakai_palet[idx % len(pakai_palet)]
-        )
-        med_val = float(np.median(sub))
+        warna = _warna_kategori(nama, i)
 
-        if len(sub) >= 3:
-            sub_work = np.log10(sub) if log_y else sub
-            if np.std(sub_work) > 1e-6:
-                kde = gaussian_kde(sub_work, bw_method="scott")
-                dens = kde(grid_work)
-            else:
-                dens = np.zeros_like(grid_work)
-                nearest_idx = int(np.argmin(np.abs(grid_work - sub_work[0])))
-                dens[nearest_idx] = 1.0
-        else:
-            dens = np.zeros_like(grid_work)
-            for v in sub:
-                nearest_idx = int(np.argmin(np.abs(grid_display - v)))
-                dens[nearest_idx] += 1.0
+        try:
+            kde = gaussian_kde(subset)
+            x_min = subset.min()
+            x_max = subset.max()
 
-        fig.add_trace(
-            go.Scatter(
-                x=grid_display,
-                y=dens,
-                mode="lines",
-                name=f"{cat} (Median: Rp {angka(med_val, 1)} jt)",
-                line=dict(color=color, width=2.4),
-                fill="tozeroy",
-                fillcolor=_hex_ke_rgba(color, alpha=0.22),
-                customdata=np.column_stack(
-                    [
-                        np.full(len(grid_display), cat, dtype=object),
-                        np.full(len(grid_display), med_val, dtype=float),
-                        np.full(len(grid_display), len(sub), dtype=int),
-                    ]
-                ),
-                hovertemplate=(
-                    "<b>%{customdata[0]}</b><br>"
-                    "Kisaran Harga: Rp %{x:,.1f} juta<br>"
-                    "Kepadatan: %{y:.3f}<br>"
-                    "Median: Rp %{customdata[1]:,.1f} juta (n=%{customdata[2]})"
-                    "<extra></extra>"
-                ),
+            x = np.linspace(x_min, x_max, 200)
+            y = kde(x)
+
+            fig.add_trace(
+                go.Scatter(
+                    x=x,
+                    y=y,
+                    mode="lines",
+                    name=str(nama),
+                    line=dict(
+                        color=warna,
+                        width=2.2
+                    ),
+                    fill="tozeroy",
+                    fillcolor=warna.replace(
+                        "#",
+                        "rgba("
+                    ) if False else None,
+                    hovertemplate=(
+                        f"{nama}<br>"
+                        "Nilai: %{x:,.1f}<br>"
+                        "Kepadatan: %{y:.4f}"
+                        "<extra></extra>"
+                    ),
+                )
             )
-        )
 
-        fig.add_vline(
-            x=med_val,
-            line=dict(color=color, width=1.4, dash="dot"),
-            opacity=0.7,
-        )
+            median = subset.median()
 
-    jumlah_kategori = len(daftar_order)
-    tinggi_atas = 155 if jumlah_kategori >= 5 else 120
+            fig.add_vline(
+                x=median,
+                line_dash="dot",
+                line_color=warna,
+                opacity=0.7,
+            )
+
+        except (ValueError, np.linalg.LinAlgError):
+            continue
 
     fig.update_layout(
         title=dict(
-            text=title,
-            x=0,
-            xanchor="left",
-            y=0.97,
-            yanchor="top",
+            text=judul,
+            font=dict(size=15)
         ),
-        xaxis=dict(
-            title=x_label,
-            type="log" if log_y else "linear",
-            tickangle=tick_angle,
-        ),
-        yaxis=dict(
-            title="Kepadatan Sebaran",
-            showticklabels=False,
-        ),
-        legend=dict(
-            orientation="h",
-            yanchor="bottom",
-            y=1.02,
-            xanchor="left",
-            x=0,
-            font=dict(size=11),
-            tracegroupgap=4,
-        ),
-        hovermode="closest",
-        height=height + (35 if jumlah_kategori >= 5 else 15),
-        margin=dict(t=tinggi_atas, b=margin_b, l=45, r=20),
+        xaxis_title=judul_x,
+        yaxis_title="Kepadatan",
+        template="plotly_white",
+        height=330,
+        margin=dict(l=15, r=15, t=55, b=15),
+        legend_title_text="Kategori",
+        font=dict(family="Poppins, sans-serif"),
+        hovermode="x unified",
     )
+
+    if log_y:
+        fig.update_xaxes(type="log")
+
     return fig
 
 
+def _scatter_plot(
+    data,
+    x,
+    y,
+    judul,
+    label_x,
+    label_y,
+    warna,
+    tampilkan_tren=True,
+    log_y=False,
+):
+    fig = px.scatter(
+        data,
+        x=x,
+        y=y,
+        opacity=0.55,
+        color_discrete_sequence=[warna],
+        trendline="ols" if tampilkan_tren else None,
+        trendline_color_override=PALET_KURVA[3],
+        hover_data={
+            "brand": True,
+            "model": True,
+            "year": True,
+            x: ":,.0f",
+            y: ":,.1f",
+        },
+    )
+
+    fig.update_traces(
+        marker=dict(size=6),
+        selector=dict(mode="markers"),
+    )
+
+    fig.update_layout(
+        title=dict(
+            text=judul,
+            font=dict(size=15)
+        ),
+        xaxis_title=label_x,
+        yaxis_title=label_y,
+        template="plotly_white",
+        height=350,
+        margin=dict(l=15, r=15, t=55, b=15),
+        font=dict(family="Poppins, sans-serif"),
+    )
+
+    if log_y:
+        fig.update_yaxes(type="log")
+
+    return fig
+
+
+def _tampilkan_korelasi(data, x, y, label_x, label_y):
+    nilai, p_value, jumlah = _korelasi_spearman(data, x, y)
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        st.metric(
+            "Korelasi Spearman",
+            f"{nilai:.3f}" if pd.notna(nilai) else "N/A"
+        )
+
+    with col2:
+        st.metric(
+            "Jumlah observasi",
+            angka(jumlah)
+        )
+
+    st.info(
+        _interpretasi_korelasi(
+            nilai,
+            label_x,
+            label_y
+        )
+    )
+
+    if pd.notna(p_value):
+        if p_value < 0.05:
+            st.caption(
+                f"Uji signifikansi: p-value = {p_value:.4f} "
+                "(signifikan pada taraf 5%)."
+            )
+        else:
+            st.caption(
+                f"Uji signifikansi: p-value = {p_value:.4f} "
+                "(tidak signifikan pada taraf 5%)."
+            )
+
+
+# =========================================================
+# 4. ANALISIS HARGA BERDASARKAN MEREK
+# =========================================================
+
 def merek(df):
-    st.subheader("Perbandingan Distribusi Harga Antar Merek")
-    st.caption(
-        "Mengeksplorasi variasi harga penawaran (dalam juta rupiah) di berbagai merek "
-        "serta perbandingan berdasarkan jenis transmisi dan bahan bakar."
-    )
+    st.subheader("Analisis Harga Berdasarkan Merek")
 
-    data = df.copy()
-    data["Transmisi"] = data["transmisi"].replace(LABEL_TRANSMISI)
-    data["Bahan bakar"] = data["tipe_bahan_bakar"].replace(LABEL_BAHAN_BAKAR)
+    data = _siapkan_data(df)
 
-    col_f1, col_f2, col_f3 = st.columns([1.2, 1.8, 1])
-    with col_f1:
-        top_n = st.slider(
-            "Jumlah merek terpopuler",
-            min_value=5,
-            max_value=20,
-            value=10,
-            step=1,
-            key="biv_top_n_merek",
-        )
-    merek_teratas = data["brand"].value_counts().head(top_n).index.tolist()
-
-    with col_f2:
-        pilihan_merek = st.multiselect(
-            "Pilih merek yang ditampilkan",
-            options=sorted(data["brand"].unique()),
-            default=merek_teratas,
-            key="biv_pilih_merek",
-        )
-    with col_f3:
-        skala_log = st.toggle(
-            "Gunakan skala logaritmik",
-            value=True,
-            help="Skala log membantu memperjelas sebaran harga pada merek mass-market karena adanya outlier mobil mewah.",
-            key="biv_log_merek",
-        )
-
-    df_merek = (
-        data[data["brand"].isin(pilihan_merek)]
-        if pilihan_merek
-        else data[data["brand"].isin(merek_teratas)]
-    )
-
-    urutan_merek = (
-        df_merek.groupby("brand")["price_juta"]
-        .median()
-        .sort_values(ascending=False)
-        .index.tolist()
-    )
-
-    fig_merek = _overlapping_density(
-        df_plot=df_merek,
-        category_col="brand",
-        value_col="price_juta",
-        orders=urutan_merek,
-        palette=WARNA,
-        color_map=None,
-        log_y=skala_log,
-        x_label="Harga Penawaran (Juta Rp)",
-        title="Kepadatan Sebaran Harga Bekas per Merek (Diurutkan Berdasarkan Median)",
-        height=470,
-        margin_b=40,
-    )
-    st.plotly_chart(fig_merek, use_container_width=True)
-
-    med_per_merek = (
-        df_merek.groupby("brand")["price_juta"]
-        .agg(jumlah="count", median="median", iqr=lambda s: s.quantile(0.75) - s.quantile(0.25))
-        .sort_values("median", ascending=False)
-    )
-
-    merek_tertinggi = med_per_merek.index[0]
-    med_tertinggi = med_per_merek.iloc[0]["median"]
-    merek_terendah = med_per_merek.index[-1]
-    med_terendah = med_per_merek.iloc[-1]["median"]
-
-    st.info(
-        f"**Interpretasi Distribusi Harga Antar Merek:**\n\n"
-        f"- **Segmentasi pasar sangat kontras:** Dari {len(med_per_merek)} merek yang ditampilkan, "
-        f"**{merek_tertinggi}** mencatat median harga tertinggi (**Rp {angka(med_tertinggi, 1)} juta**), "
-        f"sedangkan **{merek_terendah}** berada di posisi terendah (**Rp {angka(med_terendah, 1)} juta**).\n"
-        f"- **Merek mewah vs merek mass-market:** Merek Eropa/premium (seperti Mercedes-Benz, BMW, dan Lexus) "
-        f"memiliki median tinggi sekaligus rentang interkuartil (IQR) yang lebar karena variasi kelas model dan tahun. "
-        f"Sebaliknya, merek Jepang/volume tinggi (Toyota, Honda, Daihatsu, Suzuki) terkonsentrasi di segmen "
-        f"menengah-bawah (sekitar Rp 150–300 juta) namun memiliki banyak *outlier* atas dari lini MPV/SUV premium."
-    )
-
-    st.divider()
-
-    st.subheader("Perbandingan Harga Berdasarkan Transmisi dan Bahan Bakar")
-
-    col_f4, col_f5 = st.columns(2)
-    with col_f4:
-        pilih_transmisi = st.multiselect(
-            "Filter jenis transmisi",
-            options=["Otomatis", "Manual"],
-            default=["Otomatis", "Manual"],
-            key="biv_filter_transmisi",
-        )
-    with col_f5:
-        pilih_bbm = st.multiselect(
-            "Filter jenis bahan bakar",
-            options=["Bensin", "Hibrida", "Diesel", "Listrik"],
-            default=["Bensin", "Hibrida", "Diesel", "Listrik"],
-            key="biv_filter_bbm",
-        )
-
-    df_kat = data[
-        data["Transmisi"].isin(pilih_transmisi if pilih_transmisi else ["Otomatis", "Manual"])
-        & data["Bahan bakar"].isin(
-            pilih_bbm if pilih_bbm else ["Bensin", "Hibrida", "Diesel", "Listrik"]
-        )
+    kolom_wajib = [
+        "brand",
+        "price_juta",
+        "tipe_transmisi",
+        "tipe_bahan_bakar",
     ]
 
-    kol_kiri, kol_kanan = st.columns(2)
-
-    with kol_kiri:
-        urutan_trans = (
-            df_kat.groupby("Transmisi")["price_juta"]
-            .median()
-            .sort_values(ascending=False)
-            .index.tolist()
+    if not all(k in data.columns for k in kolom_wajib):
+        st.warning(
+            "Kolom yang diperlukan untuk analisis merek "
+            "belum tersedia pada dataset."
         )
-        fig_trans = _overlapping_density(
-            df_plot=df_kat,
-            category_col="Transmisi",
-            value_col="price_juta",
-            orders=urutan_trans,
-            palette=WARNA,
-            color_map={"Otomatis": WARNA[0], "Manual": WARNA[1]},
-            log_y=True,
-            x_label="Harga Penawaran (Juta Rp)",
-            title="Kepadatan Harga Menurut Transmisi (Skala Log)",
-            height=430,
-            margin_b=35,
-        )
-        st.plotly_chart(fig_trans, use_container_width=True)
-
-        med_auto = data.loc[data["Transmisi"] == "Otomatis", "price_juta"].median()
-        med_man = data.loc[data["Transmisi"] == "Manual", "price_juta"].median()
-        pct_auto = (data["Transmisi"] == "Otomatis").mean() * 100
-        st.info(
-            f"**Interpretasi Transmisi:**\n\n"
-            f"- Mobil bertransmisi **Otomatis** mendominasi pasar ({angka(pct_auto, 1)}% dari total listing) dan memiliki "
-            f"median harga lebih tinggi (**Rp {angka(med_auto, 1)} juta**) dibandingkan **Manual** "
-            f"(**Rp {angka(med_man, 1)} juta**).\n"
-            f"- Hal ini dipicu oleh preferensi kenyamanan berkendara di perkotaan serta fakta bahwa hampir seluruh "
-            f"mobil segmen menengah-atas dan mewah hanya tersedia dalam varian otomatis."
-        )
-
-    with kol_kanan:
-        urutan_bbm = (
-            df_kat.groupby("Bahan bakar")["price_juta"]
-            .median()
-            .sort_values(ascending=False)
-            .index.tolist()
-        )
-        fig_bbm = _overlapping_density(
-            df_plot=df_kat,
-            category_col="Bahan bakar",
-            value_col="price_juta",
-            orders=urutan_bbm,
-            palette=WARNA,
-            color_map=None,
-            log_y=True,
-            x_label="Harga Penawaran (Juta Rp)",
-            title="Kepadatan Harga Menurut Bahan Bakar (Skala Log)",
-            height=430,
-            margin_b=35,
-        )
-        st.plotly_chart(fig_bbm, use_container_width=True)
-
-        med_bbm = data.groupby("Bahan bakar")["price_juta"].median().sort_values(ascending=False)
-        ringkas_bbm = ", ".join([f"{k} (Rp {angka(v, 1)} jt)" for k, v in med_bbm.items()])
-        st.info(
-            f"**Interpretasi Bahan Bakar:**\n\n"
-            f"- Urutan median harga dari tertinggi ke terendah adalah **{ringkas_bbm}**.\n"
-            f"- Kendaraan **Diesel** dan **Hibrida** menempati median harga tertinggi karena banyak diisi unit "
-            f"SUV/MPV besar maupun teknologi elektrifikasi keluaran lebih baru, sedangkan **Bensin** memiliki "
-            f"sebaran paling lebar karena mencakup mulai dari LCGC ekonomis hingga mobil mewah."
-        )
-
-
-def spesifikasi(df):
-    st.subheader("Hubungan Jarak Tempuh dan Kapasitas Mesin dengan Harga")
-    st.caption(
-        "Menganalisis pola keterkaitan jarak tempuh dan kapasitas mesin terhadap harga mobil bekas. "
-        "Nilai NA pada kapasitas mesin kendaraan listrik tidak disertakan dalam grafik kapasitas mesin."
-    )
-
-    data = df.copy()
-    data["Transmisi"] = data["transmisi"].replace(LABEL_TRANSMISI)
-    data["Bahan bakar"] = data["tipe_bahan_bakar"].replace(LABEL_BAHAN_BAKAR)
-
-    col_s1, col_s2, col_s3 = st.columns([1.4, 1.2, 1])
-    with col_s1:
-        filter_bbm_spek = st.multiselect(
-            "Filter tipe bahan bakar",
-            options=["Bensin", "Hibrida", "Diesel", "Listrik"],
-            default=["Bensin", "Hibrida", "Diesel", "Listrik"],
-            key="biv_spek_bbm",
-        )
-    with col_s2:
-        tampil_tren = st.checkbox(
-            "Tampilkan garis tren OLS",
-            value=True,
-            key="biv_spek_tren",
-        )
-    with col_s3:
-        skala_log_spek = st.toggle(
-            "Skala log pada sumbu harga",
-            value=True,
-            key="biv_spek_log",
-        )
-
-    df_spek = data[
-        data["Bahan bakar"].isin(
-            filter_bbm_spek if filter_bbm_spek else ["Bensin", "Hibrida", "Diesel", "Listrik"]
-        )
-    ]
-
-    st.markdown("#### 1. Hubungan Jarak Tempuh (`mileage_km`) dengan Harga")
-
-    kol_km1, kol_km2 = st.columns([1.6, 1])
-
-    with kol_km1:
-        fig_km = px.scatter(
-            df_spek,
-            x="mileage_km",
-            y="price_juta",
-            color="Bahan bakar",
-            color_discrete_sequence=WARNA,
-            log_y=skala_log_spek,
-            opacity=0.65,
-            hover_data={"brand": True, "model_clean": True, "year": True},
-            labels={
-                "mileage_km": "Jarak Tempuh (km)",
-                "price_juta": "Harga Penawaran (Juta Rp)",
-                "Bahan bakar": "Bahan Bakar",
-            },
-            title="Sebaran Harga terhadap Jarak Tempuh",
-        )
-        fig_km.update_layout(height=420, margin=dict(t=55, b=35))
-        st.plotly_chart(fig_km, use_container_width=True)
-
-    with kol_km2:
-        fig_dens_km = px.density_contour(
-            df_spek,
-            x="mileage_km",
-            y="price_juta",
-            log_y=skala_log_spek,
-            color_discrete_sequence=[WARNA[0]],
-            labels={
-                "mileage_km": "Jarak Tempuh (km)",
-                "price_juta": "Harga Penawaran (Juta Rp)",
-            },
-            title="Peta Kepadatan Jarak Tempuh & Harga",
-        )
-        fig_dens_km.update_traces(contours_coloring="fill", colorscale="Greens", showscale=False)
-        fig_dens_km.update_layout(height=420, margin=dict(t=55, b=35))
-        st.plotly_chart(fig_dens_km, use_container_width=True)
-
-    kor_km = df_spek["mileage_km"].corr(df_spek["price_juta"], method="spearman")
-    st.info(
-        f"**Interpretasi Hubungan Jarak Tempuh dengan Harga:**\n\n"
-        f"- Terdapat **hubungan negatif moderat** antara jarak tempuh dan harga bekas "
-        f"(korelasi Spearman r_s = {angka(kor_km, 2)}): semakin tinggi kilometer pemakaian, "
-        f"harga penawaran cenderung menurun akibat depresiasi dan keausan komponen.\n"
-        f"- **Konsentrasi pasar:** Peta kepadatan menunjukkan mayoritas unit berada pada rentang jarak tempuh "
-        f"**25.000–75.000 km** dengan harga **Rp 150–350 juta**. Unit berjarak tempuh rendah (< 20.000 km) "
-        f"menunjukkan variasi harga sangat lebar karena mencakup mobil kompak baru hingga mobil mewah berharga miliaran."
-    )
-
-    st.divider()
-
-    st.markdown("#### 2. Hubungan Kapasitas Mesin (`engine_cc_clean`) dengan Harga")
-
-    df_mesin = df_spek.dropna(subset=["engine_cc_clean"]).copy()
-    jumlah_na_listrik = df["engine_cc_clean"].isna().sum()
-
-    st.caption(
-        f"Catatan: Sebanyak {jumlah_na_listrik} unit kendaraan listrik (Electric) memiliki nilai NA pada "
-        f"`engine_cc_clean` dan tidak disertakan dalam analisis kapasitas mesin di bawah ini."
-    )
-
-    if df_mesin.empty:
-        st.warning("Tidak ada data kapasitas mesin untuk filter yang dipilih (kendaraan listrik tidak memiliki cc mesin).")
         return
 
-    kol_cc1, kol_cc2 = st.columns([1.5, 1])
+    data = data.dropna(
+        subset=["brand", "price_juta"]
+    )
 
-    with kol_cc1:
-        fig_cc = px.scatter(
-            df_mesin,
+    data = data[data["price_juta"] > 0]
+
+    if data.empty:
+        st.warning("Tidak ada data harga yang dapat dianalisis.")
+        return
+
+    # -------------------------------------
+    # Filter
+    # -------------------------------------
+
+    with st.expander("Filter analisis", expanded=False):
+        col1, col2 = st.columns(2)
+
+        daftar_merek = sorted(
+            data["brand"].dropna().unique().tolist()
+        )
+
+        with col1:
+            top_n = st.slider(
+                "Jumlah merek yang ditampilkan",
+                min_value=5,
+                max_value=min(20, len(daftar_merek)),
+                value=min(10, len(daftar_merek)),
+                key="biv_top_n",
+            )
+
+        with col2:
+            log_y = st.checkbox(
+                "Gunakan skala logaritmik",
+                value=True,
+                key="biv_log_merek",
+            )
+
+        merek_terpilih = (
+            data.groupby("brand")["price_juta"]
+            .median()
+            .sort_values(ascending=False)
+            .head(top_n)
+            .index.tolist()
+        )
+
+        pilihan_merek = st.multiselect(
+            "Pilih merek",
+            options=daftar_merek,
+            default=merek_terpilih,
+            key="biv_merek",
+        )
+
+    if not pilihan_merek:
+        st.info("Pilih minimal satu merek untuk menampilkan analisis.")
+        return
+
+    data_merek = data[
+        data["brand"].isin(pilihan_merek)
+    ].copy()
+
+    if data_merek.empty:
+        st.warning("Tidak ada data untuk pilihan merek tersebut.")
+        return
+
+    # -------------------------------------
+    # Distribusi harga per merek
+    # -------------------------------------
+
+    statistik = (
+        data_merek.groupby("brand")["price_juta"]
+        .agg(
+            jumlah="count",
+            median="median",
+            minimum="min",
+            maksimum="max",
+            q1=lambda x: x.quantile(0.25),
+            q3=lambda x: x.quantile(0.75),
+        )
+        .reset_index()
+    )
+
+    statistik["iqr"] = statistik["q3"] - statistik["q1"]
+
+    urutan = (
+        statistik.sort_values(
+            "median",
+            ascending=False
+        )["brand"]
+        .tolist()
+    )
+
+    fig = _overlapping_density(
+        data=data_merek,
+        kolom="price_juta",
+        kategori="brand",
+        urutan=urutan,
+        log_y=log_y,
+        judul="Distribusi Harga Berdasarkan Merek",
+        judul_x="Harga (juta rupiah)",
+    )
+
+    st.plotly_chart(
+        fig,
+        use_container_width=True
+    )
+
+    # -------------------------------------
+    # Statistik harga merek
+    # -------------------------------------
+
+    st.markdown("#### Ringkasan Harga per Merek")
+
+    statistik_tampil = statistik.sort_values(
+        "median",
+        ascending=False
+    ).copy()
+
+    statistik_tampil["median"] = statistik_tampil["median"].apply(
+        _format_juta
+    )
+
+    statistik_tampil["iqr"] = statistik_tampil["iqr"].apply(
+        _format_juta
+    )
+
+    statistik_tampil = statistik_tampil.rename(
+        columns={
+            "brand": "Merek",
+            "jumlah": "Jumlah Data",
+            "median": "Median Harga",
+            "iqr": "Rentang IQR",
+        }
+    )
+
+    st.dataframe(
+        statistik_tampil[
+            ["Merek", "Jumlah Data", "Median Harga", "Rentang IQR"]
+        ],
+        use_container_width=True,
+        hide_index=True,
+    )
+
+    merek_termahal = statistik.loc[
+        statistik["median"].idxmax()
+    ]
+
+    merek_termurah = statistik.loc[
+        statistik["median"].idxmin()
+    ]
+
+    st.info(
+        f"Berdasarkan median harga pada merek yang dipilih, "
+        f"{merek_termahal['brand']} memiliki median tertinggi "
+        f"({_format_juta(merek_termahal['median'])}), sedangkan "
+        f"{merek_termurah['brand']} memiliki median terendah "
+        f"({_format_juta(merek_termurah['median'])}). "
+        "Perbandingan ini menggambarkan harga listing dalam dataset."
+    )
+
+    # -------------------------------------
+    # Transmisi dan bahan bakar
+    # -------------------------------------
+
+    st.markdown("#### Perbandingan Berdasarkan Spesifikasi")
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        data_transmisi = data_merek.dropna(
+            subset=["tipe_transmisi"]
+        )
+
+        if not data_transmisi.empty:
+            fig_transmisi = _overlapping_density(
+                data_transmisi,
+                "price_juta",
+                "tipe_transmisi",
+                judul="Harga Berdasarkan Transmisi",
+                judul_x="Harga (juta rupiah)",
+            )
+
+            st.plotly_chart(
+                fig_transmisi,
+                use_container_width=True
+            )
+        else:
+            st.info("Data transmisi belum tersedia.")
+
+    with col2:
+        data_bahan = data_merek.dropna(
+            subset=["tipe_bahan_bakar"]
+        )
+
+        if not data_bahan.empty:
+            fig_bahan = _overlapping_density(
+                data_bahan,
+                "price_juta",
+                "tipe_bahan_bakar",
+                judul="Harga Berdasarkan Bahan Bakar",
+                judul_x="Harga (juta rupiah)",
+            )
+
+            st.plotly_chart(
+                fig_bahan,
+                use_container_width=True
+            )
+        else:
+            st.info("Data bahan bakar belum tersedia.")
+
+    # -------------------------------------
+    # Ringkasan transmisi dan bahan bakar
+    # -------------------------------------
+
+    col1, col2 = st.columns(2)
+
+    with col1:
+        if not data_transmisi.empty:
+            ringkasan = (
+                data_transmisi.groupby("tipe_transmisi")["price_juta"]
+                .agg(["count", "median"])
+                .sort_values("median", ascending=False)
+            )
+
+            st.caption("Median harga berdasarkan transmisi")
+
+            for nama, baris in ringkasan.iterrows():
+                st.write(
+                    f"**{nama}:** {_format_juta(baris['median'])} "
+                    f"({angka(baris['count'])} listing)"
+                )
+
+    with col2:
+        if not data_bahan.empty:
+            ringkasan = (
+                data_bahan.groupby("tipe_bahan_bakar")["price_juta"]
+                .agg(["count", "median"])
+                .sort_values("median", ascending=False)
+            )
+
+            st.caption("Median harga berdasarkan bahan bakar")
+
+            for nama, baris in ringkasan.iterrows():
+                st.write(
+                    f"**{nama}:** {_format_juta(baris['median'])} "
+                    f"({angka(baris['count'])} listing)"
+                )
+
+
+# =========================================================
+# 5. ANALISIS SPESIFIKASI KENDARAAN
+# =========================================================
+
+def spesifikasi(df):
+    st.subheader("Analisis Spesifikasi Kendaraan")
+
+    data = _siapkan_data(df)
+
+    kolom_wajib = [
+        "price_juta",
+        "mileage_km",
+        "engine_cc_clean",
+        "tipe_bahan_bakar",
+    ]
+
+    if not all(k in data.columns for k in kolom_wajib):
+        st.warning(
+            "Kolom yang diperlukan untuk analisis spesifikasi "
+            "belum tersedia pada dataset."
+        )
+        return
+
+    data = data.dropna(
+        subset=["price_juta"]
+    )
+
+    data = data[data["price_juta"] > 0]
+
+    if data.empty:
+        st.warning("Tidak ada data harga yang dapat dianalisis.")
+        return
+
+    # -------------------------------------
+    # Filter
+    # -------------------------------------
+
+    with st.expander("Filter analisis", expanded=False):
+        bahan_bakar = sorted(
+            data["tipe_bahan_bakar"].dropna().unique().tolist()
+        )
+
+        pilihan_bahan = st.multiselect(
+            "Jenis bahan bakar",
+            options=bahan_bakar,
+            default=bahan_bakar,
+            key="biv_spesifikasi_bahan",
+        )
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            tampilkan_tren = st.checkbox(
+                "Tampilkan garis tren",
+                value=True,
+                key="biv_trend",
+            )
+
+        with col2:
+            log_y = st.checkbox(
+                "Gunakan skala logaritmik pada harga",
+                value=False,
+                key="biv_log_spesifikasi",
+            )
+
+    if not pilihan_bahan:
+        st.info("Pilih minimal satu jenis bahan bakar.")
+        return
+
+    data = data[
+        data["tipe_bahan_bakar"].isin(pilihan_bahan)
+    ].copy()
+
+    if data.empty:
+        st.warning("Tidak ada data untuk filter yang dipilih.")
+        return
+
+    # -------------------------------------
+    # Mileage vs harga
+    # -------------------------------------
+
+    st.markdown("#### Jarak Tempuh dan Harga")
+
+    data_mileage = data.dropna(
+        subset=["mileage_km", "price_juta"]
+    )
+
+    data_mileage = data_mileage[
+        (data_mileage["mileage_km"] >= 0)
+        & (data_mileage["price_juta"] > 0)
+    ]
+
+    if len(data_mileage) >= 3:
+        fig_mileage = _scatter_plot(
+            data=data_mileage,
+            x="mileage_km",
+            y="price_juta",
+            judul="Hubungan Jarak Tempuh dengan Harga",
+            label_x="Jarak Tempuh (km)",
+            label_y="Harga (juta rupiah)",
+            warna=PALET_KURVA[0],
+            tampilkan_tren=tampilkan_tren,
+            log_y=log_y,
+        )
+
+        st.plotly_chart(
+            fig_mileage,
+            use_container_width=True
+        )
+
+        _tampilkan_korelasi(
+            data_mileage,
+            "mileage_km",
+            "price_juta",
+            "jarak tempuh",
+            "harga",
+        )
+    else:
+        st.info("Data jarak tempuh belum cukup untuk dianalisis.")
+
+    st.divider()
+
+    # -------------------------------------
+    # Engine CC vs harga
+    # -------------------------------------
+
+    st.markdown("#### Kapasitas Mesin dan Harga")
+
+    data_mesin = data.dropna(
+        subset=["engine_cc_clean", "price_juta"]
+    )
+
+    data_mesin = data_mesin[
+        (data_mesin["engine_cc_clean"] > 0)
+        & (data_mesin["price_juta"] > 0)
+    ]
+
+    if len(data_mesin) >= 3:
+        fig_mesin = _scatter_plot(
+            data=data_mesin,
             x="engine_cc_clean",
             y="price_juta",
-            color="Bahan bakar",
-            color_discrete_sequence=WARNA,
-            log_y=skala_log_spek,
-            opacity=0.68,
-            hover_data={"brand": True, "model_clean": True, "year": True},
-            labels={
-                "engine_cc_clean": "Kapasitas Mesin (cc)",
-                "price_juta": "Harga Penawaran (Juta Rp)",
-                "Bahan bakar": "Bahan Bakar",
-            },
-            title="Sebaran Harga terhadap Kapasitas Mesin (cc)",
+            judul="Hubungan Kapasitas Mesin dengan Harga",
+            label_x="Kapasitas Mesin (CC)",
+            label_y="Harga (juta rupiah)",
+            warna=PALET_KURVA[1],
+            tampilkan_tren=tampilkan_tren,
+            log_y=log_y,
         )
-        if tampil_tren and len(df_mesin) > 2:
-            x_val = df_mesin["engine_cc_clean"].to_numpy()
-            y_val = df_mesin["price_juta"].to_numpy()
-            slope, intercept = np.polyfit(x_val, y_val, 1)
-            x_line = np.linspace(x_val.min(), x_val.max(), 100)
-            y_line = np.maximum(slope * x_line + intercept, 1)
-            fig_cc.add_scatter(
-                x=x_line,
-                y=y_line,
-                mode="lines",
-                name="Garis Tren",
-                line=dict(color=WARNA[1], width=2.5, dash="dash"),
+
+        st.plotly_chart(
+            fig_mesin,
+            use_container_width=True
+        )
+
+        _tampilkan_korelasi(
+            data_mesin,
+            "engine_cc_clean",
+            "price_juta",
+            "kapasitas mesin",
+            "harga",
+        )
+    else:
+        st.info("Data kapasitas mesin belum cukup untuk dianalisis.")
+
+    st.divider()
+
+    # -------------------------------------
+    # Distribusi harga per kelas mesin
+    # -------------------------------------
+
+    st.markdown("#### Distribusi Harga Berdasarkan Kapasitas Mesin")
+
+    data_kelas = data_mesin.copy()
+
+    if not data_kelas.empty:
+        data_kelas["kelas_mesin"] = pd.cut(
+            data_kelas["engine_cc_clean"],
+            bins=[0, 1000, 1500, 2000, np.inf],
+            labels=[
+                "≤ 1.000 CC",
+                "1.001–1.500 CC",
+                "1.501–2.000 CC",
+                "> 2.000 CC",
+            ],
+            include_lowest=True,
+        )
+
+        data_kelas = data_kelas.dropna(
+            subset=["kelas_mesin"]
+        )
+
+        if not data_kelas.empty:
+            fig_kelas = _overlapping_density(
+                data=data_kelas,
+                kolom="price_juta",
+                kategori="kelas_mesin",
+                urutan=[
+                    "≤ 1.000 CC",
+                    "1.001–1.500 CC",
+                    "1.501–2.000 CC",
+                    "> 2.000 CC",
+                ],
+                judul="Distribusi Harga Menurut Kelas Mesin",
+                judul_x="Harga (juta rupiah)",
             )
-        fig_cc.update_layout(height=420, margin=dict(t=55, b=35))
-        st.plotly_chart(fig_cc, use_container_width=True)
 
-    with kol_cc2:
-        batas = [0, 1200, 1500, 2000, 3000, 10000]
-        label_kelas = ["≤ 1.200 cc", "1.201–1.500 cc", "1.501–2.000 cc", "2.001–3.000 cc", "> 3.000 cc"]
-        df_mesin["kelas_cc"] = pd.cut(df_mesin["engine_cc_clean"], bins=batas, labels=label_kelas)
+            st.plotly_chart(
+                fig_kelas,
+                use_container_width=True
+            )
 
-        fig_box_cc = _overlapping_density(
-            df_plot=df_mesin,
-            category_col="kelas_cc",
-            value_col="price_juta",
-            orders=label_kelas,
-            palette=WARNA,
-            color_map=None,
-            log_y=skala_log_spek,
-            x_label="Harga Penawaran (Juta Rp)",
-            title="Kepadatan Harga per Kelas Kapasitas Mesin",
-            height=420,
-            margin_b=35,
-        )
-        st.plotly_chart(fig_box_cc, use_container_width=True)
+            ringkasan_kelas = (
+                data_kelas.groupby(
+                    "kelas_mesin",
+                    observed=False
+                )["price_juta"]
+                .agg(
+                    jumlah="count",
+                    median="median",
+                )
+                .dropna()
+                .reset_index()
+            )
 
-    kor_cc = df_mesin["engine_cc_clean"].corr(df_mesin["price_juta"], method="spearman")
-    st.info(
-        f"**Interpretasi Hubungan Kapasitas Mesin dengan Harga:**\n\n"
-        f"- Kapasitas mesin memiliki **korelasi positif yang kuat** dengan harga mobil bekas "
-        f"(korelasi Spearman r_s = {angka(kor_cc, 2)}): kenaikan kapasitas mesin diikuti kenaikan kelas segmen dan harga kendaraan.\n"
-        f"- **Pola per kelas mesin:** Segmen **≤ 1.200 cc** (didominasi LCGC & city car) memiliki median terendah, "
-        f"kelas **1.201–1.500 cc** menjadi segmen paling padat (LMPV & LSUV populer), sedangkan kelas "
-        f"**2.001–3.000 cc** dan **> 3.000 cc** (SUV besar, MPV mewah, serta mobil sport) melonjak tajam ke rentang ratusan juta hingga miliaran rupiah."
-    )
+            ringkasan_kelas["median"] = (
+                ringkasan_kelas["median"]
+                .apply(_format_juta)
+            )
+
+            ringkasan_kelas = ringkasan_kelas.rename(
+                columns={
+                    "kelas_mesin": "Kelas Mesin",
+                    "jumlah": "Jumlah Listing",
+                    "median": "Median Harga",
+                }
+            )
+
+            st.dataframe(
+                ringkasan_kelas,
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.info("Tidak ada data yang masuk ke kelas mesin.")
+    else:
+        st.info("Data kapasitas mesin belum tersedia.")
