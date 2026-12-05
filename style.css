@@ -1,7 +1,10 @@
-/* Google Font */
+
+/* =========================================
+   1. GOOGLE FONT & COLOR PALETTE
+========================================= */
+
 @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
 
-/* Color palette */
 :root {
     --white: #FFFFFF;
     --lavender: #EDEEF5;
@@ -29,13 +32,16 @@
     --kpi-green-text: #34764A;
 }
 
-/* Global */
+/* =========================================
+   2. GLOBAL STYLING
+========================================= */
+
 html, body, [class*="css"] {
     font-family: 'Poppins', sans-serif !important;
 }
 
 .stApp {
-    background-color: var(--page-bg);
+    background: var(--page-bg);
     color: var(--text-primary);
 }
 
@@ -44,86 +50,103 @@ p, label, span, div {
     font-family: 'Poppins', sans-serif;
 }
 
-/* Main content */
+/* =========================================
+   3. MAIN CONTENT LAYOUT
+========================================= */
+
 .block-container {
     max-width: 1440px;
-    padding-top: 1.5rem;
-    padding-bottom: 1.5rem;
-    padding-left: 2rem;
-    padding-right: 2rem;
+    padding: 1.2rem 2rem 1.5rem 2rem;
 }
 
-/* Sidebar */
+/* Compact vertical spacing */
+div[data-testid="stVerticalBlock"] {
+    gap: 0.65rem;
+}
+
+/* =========================================
+   4. SIDEBAR
+========================================= */
+
 section[data-testid="stSidebar"] {
-    background-color: var(--royal-blue) !important;
+    background: var(--royal-blue) !important;
     border-right: none;
 }
 
 section[data-testid="stSidebar"] > div {
-    padding-top: 1.5rem;
+    padding: 1.3rem 1rem;
 }
 
 section[data-testid="stSidebar"] * {
-    color: #FFFFFF;
+    color: var(--white);
     font-family: 'Poppins', sans-serif !important;
 }
 
-/* Sidebar divider */
 section[data-testid="stSidebar"] hr {
     border-color: rgba(255,255,255,0.25);
 }
 
-/* Sidebar widgets */
-section[data-testid="stSidebar"] [data-baseweb="select"] > div,
-section[data-testid="stSidebar"] [data-baseweb="input"] > div {
-    background-color: #FFFFFF;
+/* Sidebar navigation */
+section[data-testid="stSidebar"] [data-testid="stRadio"] label {
+    padding: 7px 10px;
     border-radius: 8px;
+    font-size: 0.88rem;
 }
 
-/* Page headings */
+/* =========================================
+   5. TYPOGRAPHY
+========================================= */
+
 h1 {
     color: var(--text-primary);
-    font-size: 2rem !important;
+    font-size: 1.9rem !important;
     font-weight: 700 !important;
-    letter-spacing: -0.8px;
+    letter-spacing: -0.7px;
 }
 
 h2 {
     color: var(--text-primary);
-    font-size: 1.35rem !important;
+    font-size: 1.3rem !important;
     font-weight: 700 !important;
 }
 
 h3 {
     color: var(--text-primary);
-    font-size: 1.05rem !important;
+    font-size: 1rem !important;
     font-weight: 600 !important;
 }
 
-/* Captions and descriptions */
-.stCaption {
+.stCaption,
+[data-testid="stCaption"] {
     color: var(--text-secondary) !important;
-    font-size: 0.78rem;
+    font-size: 0.76rem;
+    line-height: 1.5;
 }
 
-/* Buttons */
+/* =========================================
+   6. BUTTONS
+========================================= */
+
 .stButton > button {
     font-family: 'Poppins', sans-serif !important;
     border-radius: 8px;
     border: 1px solid var(--royal-blue);
-    background-color: var(--royal-blue);
-    color: #FFFFFF;
+    background: var(--royal-blue);
+    color: var(--white);
     font-weight: 500;
     transition: all 0.2s ease;
 }
 
 .stButton > button:hover {
-    background-color: #254D91;
+    background: #254D91;
     border-color: #254D91;
-    color: #FFFFFF;
+    color: var(--white);
 }
 
-/* Input fields */
+/* =========================================
+   7. INPUT FIELDS
+========================================= */
+
 .stTextInput input,
 .stNumberInput input,
 .stDateInput input,
@@ -133,7 +156,10 @@ h3 {
     font-family: 'Poppins', sans-serif !important;
 }
 
-/* Tabs */
+/* =========================================
+   8. TABS
+========================================= */
+
 .stTabs [data-baseweb="tab-list"] {
     gap: 8px;
     border-bottom: 1px solid var(--border);
@@ -142,18 +168,20 @@ h3 {
 .stTabs [data-baseweb="tab"] {
     font-family: 'Poppins', sans-serif !important;
     font-weight: 500;
-    padding: 8px 16px;
+    padding: 7px 14px;
 }
 
 .stTabs [aria-selected="true"] {
     color: var(--royal-blue) !important;
 }
 
-/* Expanders */
+/* =========================================
+   9. EXPANDERS
+========================================= */
+
 .streamlit-expanderHeader {
     font-family: 'Poppins', sans-serif !important;
     font-weight: 500;
-    border-radius: 8px;
 }
 
 [data-testid="stExpander"] {
@@ -161,31 +189,40 @@ h3 {
     border-radius: 10px;
 }
 
-/* Dataframes */
+/* =========================================
+   10. DATAFRAME
+========================================= */
+
 [data-testid="stDataFrame"] {
     border: 1px solid var(--border);
     border-radius: 8px;
     overflow: hidden;
 }
 
-/* Dividers */
+/* =========================================
+   11. DIVIDERS
+========================================= */
+
 hr {
     border-color: var(--border);
 }
 
-/* KPI cards */
+/* =========================================
+   12. KPI CARDS
+========================================= */
+
 .kpi-grid {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 14px;
-    margin: 12px 0 18px 0;
+    gap: 13px;
+    margin: 10px 0 16px 0;
 }
 
 .kpi-card {
-    padding: 16px 18px;
+    padding: 14px 17px;
     border: 1px solid rgba(30, 45, 65, 0.06);
     border-radius: 12px;
-    min-height: 94px;
+    min-height: 88px;
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -208,14 +245,14 @@ hr {
 }
 
 .kpi-label {
-    font-size: 0.75rem;
+    font-size: 0.74rem;
     font-weight: 500;
     color: var(--text-secondary);
-    margin-bottom: 5px;
+    margin-bottom: 4px;
 }
 
 .kpi-value {
-    font-size: 1.7rem;
+    font-size: 1.65rem;
     font-weight: 700;
     line-height: 1.2;
 }
@@ -236,51 +273,88 @@ hr {
     color: var(--kpi-green-text);
 }
 
-/* Chart containers */
+/* =========================================
+   13. CHART CONTAINERS
+========================================= */
+
 .chart-card {
     background: var(--white);
     border: 1px solid var(--border);
     border-radius: 12px;
-    padding: 14px;
-    margin-bottom: 14px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
 }
 
 .chart-title {
     color: var(--text-primary);
-    font-size: 0.95rem;
+    font-size: 0.92rem;
     font-weight: 600;
+    margin-bottom: 6px;
+}
+
+.chart-description {
+    color: var(--text-secondary);
+    font-size: 0.73rem;
+    line-height: 1.45;
     margin-bottom: 8px;
 }
 
-/* Insight cards */
+/* =========================================
+   14. INSIGHT CARDS
+========================================= */
+
 .insight-card {
     background: var(--lavender);
     border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 16px;
+    border-radius: 10px;
+    padding: 13px 15px;
 }
 
 .insight-card p {
     color: var(--text-primary);
-    font-size: 0.84rem;
-    line-height: 1.6;
+    font-size: 0.82rem;
+    line-height: 1.55;
 }
 
-/* Footer */
+/* =========================================
+   15. SIDEBAR BRAND
+========================================= */
+
+.sidebar-brand {
+    padding: 8px 0 14px 0;
+}
+
+.sidebar-eyebrow {
+    font-size: 0.68rem;
+    font-weight: 500;
+    opacity: 0.8;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+}
+
+.sidebar-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+    line-height: 1.4;
+    margin-top: 5px;
+}
+
+/* =========================================
+   16. FOOTER
+========================================= */
+
 .dashboard-footer {
     border-top: 1px solid var(--border);
-    margin-top: 28px;
-    padding-top: 12px;
+    margin-top: 22px;
+    padding-top: 11px;
     color: var(--text-secondary);
-    font-size: 0.72rem;
+    font-size: 0.7rem;
 }
 
-/* Compact spacing */
-div[data-testid="stVerticalBlock"] {
-    gap: 0.8rem;
-}
+/* =========================================
+   17. RESPONSIVE DESIGN
+========================================= */
 
-/* Responsive */
 @media (max-width: 900px) {
     .block-container {
         padding-left: 1rem;
@@ -294,17 +368,20 @@ div[data-testid="stVerticalBlock"] {
 
 @media (max-width: 520px) {
     .kpi-grid {
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 8px;
     }
 
     .kpi-card {
-        padding: 12px;
-        min-height: 80px;
+        padding: 11px;
+        min-height: 78px;
     }
 
     .kpi-value {
-        font-size: 1.35rem;
+        font-size: 1.3rem;
+    }
+
+    h1 {
+        font-size: 1.55rem !important;
     }
 }
-
