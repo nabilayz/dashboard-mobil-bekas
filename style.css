@@ -1,10 +1,474 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@600;700&display=swap');
-:root { --forest:#17251F; --ivory:#F4F0E7; --paper:#FFFDF8; --ink:#22332C; --muted:#69736B; --line:#DDD6C7; --terracotta:#C36B48; --brass:#B99A64; }
-.stApp { background:var(--ivory); color:var(--ink); font-family:'DM Sans',sans-serif; }.block-container { max-width:1460px; padding:2.2rem 3rem 3.5rem; }
-[data-testid="stSidebar"],[data-testid="stSidebar"] > div:first-child { background:var(--forest); } [data-testid="stSidebar"] * { color:#F7F3E9; } [data-testid="stSidebar"] [data-testid="stRadio"] label { border-radius:10px; padding:.42rem .55rem; margin:.18rem 0; } [data-testid="stSidebar"] [data-testid="stRadio"] label:hover { background:rgba(255,255,255,.09); } [data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) { background:var(--terracotta); } [data-testid="stSidebar"] .stCaption { color:#D7D3C7!important; }
-.brand-block { padding:.2rem 0 1.35rem; border-bottom:1px solid rgba(255,255,255,.15); margin-bottom:1rem; }.brand-lockup { display:flex; gap:.75rem; align-items:center; }.brand-lockup img { width:43px; height:43px; object-fit:contain; filter:invert(1) sepia(.1); }.brand-kicker,.eyebrow { color:var(--brass); font-size:.68rem; font-weight:700; letter-spacing:.14em; }.brand-title { color:#FFFDF8; font-family:'Playfair Display',serif; font-size:1.05rem; line-height:1.05; margin-top:.12rem; }.nav-caption { color:#BFC6BC; font-size:.68rem; font-weight:700; letter-spacing:.12em; margin:1.35rem 0 .35rem; }
-.editorial-hero { background:var(--forest); border-radius:22px; overflow:hidden; margin:.15rem 0 1.35rem; }.editorial-hero--image { min-height:390px; background-position:center; background-size:cover; background-repeat:no-repeat; display:flex; align-items:center; }.hero-copy { padding:clamp(1.8rem,4vw,4.2rem); }.hero-title { color:#FFFDF8; font-family:'Playfair Display',Georgia,serif; font-size:clamp(2.45rem,5vw,5.2rem); line-height:.94; letter-spacing:-.045em; margin:.55rem 0 1rem; }.hero-copy p { color:#D9D8CE; font-size:1.04rem; line-height:1.6; max-width:31rem; }.hero-rule { width:4.4rem; height:3px; background:var(--terracotta); margin:1.35rem 0; }.hero-note { color:#D7C49E; font-size:.78rem; letter-spacing:.08em; text-transform:uppercase; }
-.page-heading { margin:.2rem 0 1.7rem; padding-bottom:1.2rem; border-bottom:1px solid var(--line); }.page-heading h1 { color:var(--forest); font-family:'Playfair Display',Georgia,serif; font-size:clamp(2.2rem,4vw,3.5rem); line-height:1; letter-spacing:-.035em; margin:.35rem 0 .65rem; }.page-heading p { color:var(--muted); font-size:1rem; margin:0; max-width:48rem; }
-h2,h3,[data-testid="stMarkdownContainer"] h2,[data-testid="stMarkdownContainer"] h3 { color:var(--forest); font-family:'Playfair Display',Georgia,serif; letter-spacing:-.02em; } [data-testid="stMetric"] { background:var(--paper); border:1px solid var(--line); border-top:4px solid var(--brass); border-radius:13px; padding:1rem 1.05rem; box-shadow:0 3px 12px rgba(23,37,31,.04); } [data-testid="stMetricLabel"] { color:var(--muted); font-size:.78rem; font-weight:700; text-transform:uppercase; letter-spacing:.055em; } [data-testid="stMetricValue"] { color:var(--forest); font-weight:700; }
-.stTabs [data-baseweb="tab-list"] { border-bottom:1px solid var(--line); gap:.35rem; }.stTabs [data-baseweb="tab"] { color:var(--muted); font-weight:700; padding:.65rem .8rem; }.stTabs [aria-selected="true"] { color:var(--forest)!important; border-bottom-color:var(--terracotta)!important; } [data-testid="stDataFrame"],[data-testid="stExpander"] { border-color:var(--line); border-radius:12px; } [data-testid="stPlotlyChart"] { background:var(--paper); border:1px solid var(--line); border-radius:13px; padding:.35rem; }.stButton > button { background:var(--forest); border-color:var(--forest); color:#fff; border-radius:9px; font-weight:700; }.stButton > button:hover { background:var(--terracotta); border-color:var(--terracotta); color:#fff; }.stDownloadButton > button { border-radius:9px; border-color:var(--forest); color:var(--forest); }
-.market-intro { color:var(--muted); margin:.2rem 0 .9rem; }.market-title { color:var(--forest); font-family:'Playfair Display',Georgia,serif; font-size:1.7rem; margin:0 0 .2rem; }.site-footer { color:var(--muted); border-top:1px solid var(--line); font-size:.8rem; line-height:1.55; margin-top:2.5rem; padding-top:1rem; }.site-footer strong { color:var(--forest); } @media (max-width:850px) { .block-container { padding:1.15rem 1rem 2rem; }.editorial-hero--image { min-height:440px; background-position:64% center; }.hero-copy { padding:2rem 1.6rem; } }
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
+
+/* ---------- 1. COLOR SYSTEM ---------- */
+
+:root {
+    --white: #FFFFFF;
+    --lavender: #EDEEF5;
+    --sky: #58A9DF;
+    --blue: #1555E8;
+    --pink: #F052C1;
+    --mint: #D4F2D9;
+    --forest: #174F2B;
+
+    --background: #F5F6FA;
+    --surface: #FFFFFF;
+    --surface-soft: #EDEEF5;
+
+    --text: #17251F;
+    --muted: #737B85;
+    --border: #DDE1E9;
+
+    --primary: var(--blue);
+    --accent: var(--pink);
+    --success: var(--forest);
+
+    --radius-sm: 8px;
+    --radius-md: 12px;
+    --radius-lg: 18px;
+
+    --shadow: 0 3px 12px rgba(24, 45, 90, 0.06);
+}
+
+/* ---------- 2. GLOBAL ---------- */
+
+html,
+body,
+.stApp,
+[data-testid="stAppViewContainer"] {
+    font-family: 'Poppins', sans-serif !important;
+    background: var(--background);
+    color: var(--text);
+}
+
+* {
+    font-family: 'Poppins', sans-serif;
+    box-sizing: border-box;
+}
+
+.block-container {
+    max-width: 1600px;
+    padding: 1.25rem 2rem 1.5rem;
+}
+
+/* Remove unnecessary Streamlit top space */
+
+[data-testid="stHeader"] {
+    background: transparent;
+}
+
+[data-testid="stToolbar"] {
+    right: 1rem;
+}
+
+/* ---------- 3. SIDEBAR ---------- */
+
+[data-testid="stSidebar"] {
+    background: var(--forest);
+    min-width: 220px;
+    max-width: 220px;
+}
+
+[data-testid="stSidebar"] > div:first-child {
+    background: var(--forest);
+}
+
+[data-testid="stSidebar"] * {
+    color: var(--white);
+    font-family: 'Poppins', sans-serif !important;
+}
+
+[data-testid="stSidebar"] .block-container {
+    padding: 1rem 1rem;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] label {
+    border-radius: 9px;
+    padding: 0.42rem 0.65rem;
+    margin: 0.12rem 0;
+    font-size: 0.82rem;
+    transition: all 0.2s ease;
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] label:hover {
+    background: rgba(255,255,255,0.12);
+}
+
+[data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) {
+    background: var(--blue);
+    color: var(--white);
+}
+
+[data-testid="stSidebar"] .stCaption {
+    color: #D4E4D8 !important;
+    font-size: 0.72rem;
+}
+
+/* ---------- 4. BRAND / LOGO ---------- */
+
+.brand-block {
+    padding: 0.2rem 0 1rem;
+    border-bottom: 1px solid rgba(255,255,255,0.2);
+    margin-bottom: 0.8rem;
+}
+
+.brand-lockup {
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+}
+
+.brand-lockup img {
+    width: 38px;
+    height: 38px;
+    object-fit: contain;
+}
+
+.brand-kicker,
+.eyebrow {
+    color: var(--sky);
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+}
+
+.brand-title {
+    color: var(--white);
+    font-size: 0.95rem;
+    font-weight: 700;
+    line-height: 1.25;
+    margin-top: 0.15rem;
+}
+
+.nav-caption {
+    color: #C6D9CB;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    margin: 1rem 0 0.3rem;
+}
+
+/* ---------- 5. HERO SECTION ---------- */
+
+.editorial-hero {
+    background: var(--forest);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+    margin: 0 0 1rem;
+}
+
+.editorial-hero--image {
+    min-height: 260px;
+    background-position: center;
+    background-size: cover;
+    background-repeat: no-repeat;
+    display: flex;
+    align-items: center;
+}
+
+.hero-copy {
+    padding: 2rem 2.5rem;
+}
+
+.hero-title {
+    color: var(--white);
+    font-size: clamp(2.1rem, 3.6vw, 3.7rem);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.045em;
+    margin: 0.4rem 0 0.7rem;
+}
+
+.hero-copy p {
+    color: #E4EAF0;
+    font-size: 0.88rem;
+    line-height: 1.55;
+    max-width: 31rem;
+    margin-bottom: 0.6rem;
+}
+
+.hero-rule {
+    width: 3.2rem;
+    height: 3px;
+    background: var(--pink);
+    margin: 0.8rem 0;
+}
+
+.hero-note {
+    color: var(--mint);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+/* ---------- 6. PAGE HEADINGS ---------- */
+
+.page-heading {
+    margin: 0 0 1rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--border);
+}
+
+.page-heading h1 {
+    color: var(--forest);
+    font-size: clamp(1.65rem, 2.5vw, 2.4rem);
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.035em;
+    margin: 0.25rem 0 0.35rem;
+}
+
+.page-heading p {
+    color: var(--muted);
+    font-size: 0.8rem;
+    margin: 0;
+    max-width: 48rem;
+}
+
+h1, h2, h3, h4,
+[data-testid="stMarkdownContainer"] h1,
+[data-testid="stMarkdownContainer"] h2,
+[data-testid="stMarkdownContainer"] h3 {
+    font-family: 'Poppins', sans-serif !important;
+    color: var(--forest);
+    letter-spacing: -0.025em;
+}
+
+h2,
+[data-testid="stMarkdownContainer"] h2 {
+    font-size: 1.35rem;
+    font-weight: 700;
+}
+
+h3,
+[data-testid="stMarkdownContainer"] h3 {
+    font-size: 1.05rem;
+    font-weight: 700;
+}
+
+/* ---------- 7. KPI / METRICS ---------- */
+
+[data-testid="stMetric"] {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-top: 3px solid var(--blue);
+    border-radius: var(--radius-md);
+    padding: 0.7rem 0.85rem;
+    box-shadow: var(--shadow);
+    min-height: 92px;
+}
+
+[data-testid="stMetricLabel"] {
+    color: var(--muted);
+    font-size: 0.68rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.035em;
+}
+
+[data-testid="stMetricValue"] {
+    color: var(--forest);
+    font-size: 1.55rem;
+    font-weight: 800;
+}
+
+[data-testid="stMetricDelta"] {
+    font-size: 0.7rem;
+}
+
+/* ---------- 8. CHARTS ---------- */
+
+[data-testid="stPlotlyChart"] {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: 0.2rem;
+    box-shadow: var(--shadow);
+}
+
+[data-testid="stVegaLiteChart"],
+[data-testid="stArrowVegaLiteChart"] {
+    background: var(--surface);
+    border-radius: var(--radius-md);
+}
+
+/* ---------- 9. TABS ---------- */
+
+.stTabs [data-baseweb="tab-list"] {
+    border-bottom: 1px solid var(--border);
+    gap: 0.3rem;
+}
+
+.stTabs [data-baseweb="tab"] {
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 600;
+    padding: 0.5rem 0.75rem;
+}
+
+.stTabs [aria-selected="true"] {
+    color: var(--blue) !important;
+    border-bottom-color: var(--blue) !important;
+}
+
+/* ---------- 10. INPUTS / SELECTBOX ---------- */
+
+.stTextInput input,
+.stNumberInput input,
+.stSelectbox [data-baseweb="select"],
+.stMultiSelect [data-baseweb="select"],
+.stDateInput input,
+.stTextArea textarea {
+    font-family: 'Poppins', sans-serif !important;
+    font-size: 0.78rem !important;
+    border-radius: var(--radius-sm);
+}
+
+[data-baseweb="select"] > div {
+    border-radius: var(--radius-sm);
+    border-color: var(--border);
+}
+
+.stSlider [data-baseweb="slider"] {
+    padding-top: 0.3rem;
+}
+
+/* ---------- 11. BUTTONS ---------- */
+
+.stButton > button,
+.stDownloadButton > button {
+    border-radius: 9px;
+    font-family: 'Poppins', sans-serif !important;
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.42rem 0.85rem;
+    transition: all 0.2s ease;
+}
+
+.stButton > button {
+    background: var(--blue);
+    border: 1px solid var(--blue);
+    color: var(--white);
+}
+
+.stButton > button:hover {
+    background: var(--forest);
+    border-color: var(--forest);
+    color: var(--white);
+}
+
+.stDownloadButton > button {
+    background: var(--white);
+    border: 1px solid var(--blue);
+    color: var(--blue);
+}
+
+/* ---------- 12. TABLES / EXPANDERS ---------- */
+
+[data-testid="stDataFrame"],
+[data-testid="stTable"] {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+}
+
+[data-testid="stExpander"] {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+}
+
+[data-testid="stExpander"] summary {
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+/* ---------- 13. INFO / ALERT ---------- */
+
+[data-testid="stAlert"] {
+    border-radius: var(--radius-md);
+    font-size: 0.78rem;
+}
+
+.market-intro {
+    color: var(--muted);
+    font-size: 0.8rem;
+    margin: 0.15rem 0 0.65rem;
+}
+
+.market-title {
+    color: var(--forest);
+    font-size: 1.45rem;
+    font-weight: 800;
+    margin: 0 0 0.2rem;
+}
+
+/* ---------- 14. FOOTER ---------- */
+
+.site-footer {
+    color: var(--muted);
+    border-top: 1px solid var(--border);
+    font-size: 0.7rem;
+    line-height: 1.5;
+    margin-top: 1.2rem;
+    padding-top: 0.7rem;
+}
+
+.site-footer strong {
+    color: var(--forest);
+}
+
+/* ---------- 15. COMPACT SPACING ---------- */
+
+div[data-testid="stVerticalBlock"] {
+    gap: 0.7rem;
+}
+
+[data-testid="stHorizontalBlock"] {
+    gap: 0.8rem;
+}
+
+hr {
+    border-color: var(--border);
+    margin: 0.6rem 0;
+}
+
+/* ---------- 16. RESPONSIVE ---------- */
+
+@media (max-width: 1000px) {
+    .block-container {
+        padding: 1rem 1.2rem 1.5rem;
+    }
+
+    .editorial-hero--image {
+        min-height: 230px;
+    }
+
+    .hero-copy {
+        padding: 1.5rem;
+    }
+}
+
+@media (max-width: 700px) {
+    .block-container {
+        padding: 0.8rem 0.8rem 1.2rem;
+    }
+
+    .editorial-hero--image {
+        min-height: 210px;
+        background-position: 65% center;
+    }
+
+    .hero-copy {
+        padding: 1.2rem;
+    }
+
+    .hero-title {
+        font-size: 2rem;
+    }
+
+    [data-testid="stMetricValue"] {
+        font-size: 1.2rem;
+    }
+}
