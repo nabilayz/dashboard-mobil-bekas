@@ -1,88 +1,309 @@
+/* Google Font */
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
 
-/* =====================================
-   CARMUDI DASHBOARD — NEW COLOR PALETTE
-   ===================================== */
-
+/* Color palette */
 :root {
     --white: #FFFFFF;
     --lavender: #EDEEF5;
     --sky-blue: #58A9DF;
-    --royal-blue: #1555E8;
-    --pink: #F052C1;
+    --royal-blue: #315FAD;
+    --pink: #E99ACF;
     --mint: #D4F2D9;
     --forest: #174F2B;
 
-    --text-main: #20252D;
-    --text-muted: #737987;
-    --border: #DDE0E8;
+    --text-primary: #202A35;
+    --text-secondary: #78818D;
+    --border: #E3E6ED;
+    --page-bg: #FFFFFF;
+
+    --kpi-blue-bg: #E5F1FA;
+    --kpi-blue-text: #315FAD;
+
+    --kpi-purple-bg: #EDEEF5;
+    --kpi-purple-text: #625A91;
+
+    --kpi-pink-bg: #F8E8F3;
+    --kpi-pink-text: #A6538D;
+
+    --kpi-green-bg: #E5F3E8;
+    --kpi-green-text: #34764A;
 }
 
-/* Main background: PURE WHITE */
-.stApp,
-.main,
-[data-testid="stAppViewContainer"] {
-    background: var(--white) !important;
-    color: var(--text-main) !important;
+/* Global */
+html, body, [class*="css"] {
+    font-family: 'Poppins', sans-serif !important;
+}
+
+.stApp {
+    background-color: var(--page-bg);
+    color: var(--text-primary);
+}
+
+h1, h2, h3, h4, h5, h6,
+p, label, span, div {
+    font-family: 'Poppins', sans-serif;
+}
+
+/* Main content */
+.block-container {
+    max-width: 1440px;
+    padding-top: 1.5rem;
+    padding-bottom: 1.5rem;
+    padding-left: 2rem;
+    padding-right: 2rem;
 }
 
 /* Sidebar */
 section[data-testid="stSidebar"] {
-    background: var(--forest) !important;
+    background-color: var(--royal-blue) !important;
+    border-right: none;
+}
+
+section[data-testid="stSidebar"] > div {
+    padding-top: 1.5rem;
 }
 
 section[data-testid="stSidebar"] * {
-    color: var(--white);
+    color: #FFFFFF;
+    font-family: 'Poppins', sans-serif !important;
 }
 
-/* Headings */
-h1, h2, h3 {
-    color: var(--forest) !important;
+/* Sidebar divider */
+section[data-testid="stSidebar"] hr {
+    border-color: rgba(255,255,255,0.25);
 }
 
-/* Cards */
-div[data-testid="stMetric"],
-div[data-testid="stVerticalBlockBorderWrapper"] {
-    background: var(--white);
-    border: 1px solid var(--border);
-    border-radius: 12px;
+/* Sidebar widgets */
+section[data-testid="stSidebar"] [data-baseweb="select"] > div,
+section[data-testid="stSidebar"] [data-baseweb="input"] > div {
+    background-color: #FFFFFF;
+    border-radius: 8px;
 }
 
-/* Metric values */
-div[data-testid="stMetricValue"] {
-    color: var(--forest) !important;
+/* Page headings */
+h1 {
+    color: var(--text-primary);
+    font-size: 2rem !important;
+    font-weight: 700 !important;
+    letter-spacing: -0.8px;
 }
 
-/* Primary buttons */
-.stButton > button[kind="primary"] {
-    background: var(--royal-blue) !important;
-    color: var(--white) !important;
-    border: none !important;
-    border-radius: 8px !important;
+h2 {
+    color: var(--text-primary);
+    font-size: 1.35rem !important;
+    font-weight: 700 !important;
 }
 
-/* Secondary buttons */
+h3 {
+    color: var(--text-primary);
+    font-size: 1.05rem !important;
+    font-weight: 600 !important;
+}
+
+/* Captions and descriptions */
+.stCaption {
+    color: var(--text-secondary) !important;
+    font-size: 0.78rem;
+}
+
+/* Buttons */
 .stButton > button {
-    background: var(--white) !important;
-    color: var(--royal-blue) !important;
-    border: 1px solid var(--border) !important;
-    border-radius: 8px !important;
+    font-family: 'Poppins', sans-serif !important;
+    border-radius: 8px;
+    border: 1px solid var(--royal-blue);
+    background-color: var(--royal-blue);
+    color: #FFFFFF;
+    font-weight: 500;
+    transition: all 0.2s ease;
 }
 
-/* Inputs */
+.stButton > button:hover {
+    background-color: #254D91;
+    border-color: #254D91;
+    color: #FFFFFF;
+}
+
+/* Input fields */
 .stTextInput input,
 .stNumberInput input,
-.stSelectbox div[data-baseweb="select"],
-.stMultiSelect div[data-baseweb="select"] {
-    background: var(--lavender) !important;
-    border-color: var(--border) !important;
+.stDateInput input,
+.stSelectbox [data-baseweb="select"],
+.stMultiSelect [data-baseweb="select"] {
+    border-radius: 8px;
+    font-family: 'Poppins', sans-serif !important;
 }
 
-/* Success / info */
-[data-testid="stAlert"] {
+/* Tabs */
+.stTabs [data-baseweb="tab-list"] {
+    gap: 8px;
+    border-bottom: 1px solid var(--border);
+}
+
+.stTabs [data-baseweb="tab"] {
+    font-family: 'Poppins', sans-serif !important;
+    font-weight: 500;
+    padding: 8px 16px;
+}
+
+.stTabs [aria-selected="true"] {
+    color: var(--royal-blue) !important;
+}
+
+/* Expanders */
+.streamlit-expanderHeader {
+    font-family: 'Poppins', sans-serif !important;
+    font-weight: 500;
+    border-radius: 8px;
+}
+
+[data-testid="stExpander"] {
+    border: 1px solid var(--border);
     border-radius: 10px;
 }
 
-/* Divider */
+/* Dataframes */
+[data-testid="stDataFrame"] {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+}
+
+/* Dividers */
 hr {
-    border-color: var(--border) !important;
+    border-color: var(--border);
+}
+
+/* KPI cards */
+.kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin: 12px 0 18px 0;
+}
+
+.kpi-card {
+    padding: 16px 18px;
+    border: 1px solid rgba(30, 45, 65, 0.06);
+    border-radius: 12px;
+    min-height: 94px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.kpi-card.blue {
+    background: var(--kpi-blue-bg);
+}
+
+.kpi-card.purple {
+    background: var(--kpi-purple-bg);
+}
+
+.kpi-card.pink {
+    background: var(--kpi-pink-bg);
+}
+
+.kpi-card.green {
+    background: var(--kpi-green-bg);
+}
+
+.kpi-label {
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--text-secondary);
+    margin-bottom: 5px;
+}
+
+.kpi-value {
+    font-size: 1.7rem;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.kpi-card.blue .kpi-value {
+    color: var(--kpi-blue-text);
+}
+
+.kpi-card.purple .kpi-value {
+    color: var(--kpi-purple-text);
+}
+
+.kpi-card.pink .kpi-value {
+    color: var(--kpi-pink-text);
+}
+
+.kpi-card.green .kpi-value {
+    color: var(--kpi-green-text);
+}
+
+/* Chart containers */
+.chart-card {
+    background: var(--white);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px;
+    margin-bottom: 14px;
+}
+
+.chart-title {
+    color: var(--text-primary);
+    font-size: 0.95rem;
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+
+/* Insight cards */
+.insight-card {
+    background: var(--lavender);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+}
+
+.insight-card p {
+    color: var(--text-primary);
+    font-size: 0.84rem;
+    line-height: 1.6;
+}
+
+/* Footer */
+.dashboard-footer {
+    border-top: 1px solid var(--border);
+    margin-top: 28px;
+    padding-top: 12px;
+    color: var(--text-secondary);
+    font-size: 0.72rem;
+}
+
+/* Compact spacing */
+div[data-testid="stVerticalBlock"] {
+    gap: 0.8rem;
+}
+
+/* Responsive */
+@media (max-width: 900px) {
+    .block-container {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+
+    .kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 520px) {
+    .kpi-grid {
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+    }
+
+    .kpi-card {
+        padding: 12px;
+        min-height: 80px;
+    }
+
+    .kpi-value {
+        font-size: 1.35rem;
+    }
 }
