@@ -1,350 +1,837 @@
-"""Tampilan ringkas untuk halaman analitik; data, model, dan modul detail tetap dipertahankan."""
+
+"""Komponen ringkas untuk halaman eksplorasi dan pemodelan."""
+
 from pathlib import Path
+import html
+
 import joblib
+import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
-import html
 
 from bagian.bivariat import _overlapping_density
-from utilitas import angka, rupiah_juta
+from utilitas import WARNA, angka
+
 
 ROOT = Path(__file__).resolve().parent
 
 
-def eksplorasi(df):
-    st.caption("Pilih merek pada filter; gunakan grafik untuk membandingkan kisaran harga dan faktor pendorongnya.")
-    merek_awal = df.brand.value_counts().head(8).index.tolist()
-    merek = st.multiselect("Merek", sorted(df.brand.dropna().unique()), default=merek_awal, key="compact_merek")
-    data = df[df.brand.isin(merek)].copy() if merek else df.copy()
-    data["Harga (juta Rp)"] = data.price / 1e6
+# =========================================================
+# 1. HELPER VISUALISASI
+# =========================================================
 
-    urutan_merek = data.groupby("brand")["Harga (juta Rp)"].median().sort_values(ascending=False).index.tolist()
-    harga = _overlapping_density(
-        df_plot=data, category_col="brand", value_col="Harga (juta Rp)", orders=urutan_merek,
-        palette=["#36533F", "#C36B48", "#B99A64", "#8099AE"], color_map=None,
-        log_y=True, x_label="Harga penawaran (juta Rp)",
-        title="Kepadatan Harga per Merek", height=350, margin_b=30,
+def _layout_chart(fig, height=340):
+    fig.update_layout(
+        template="plotly_white",
+        height=height,
+        margin=dict(l=15, r=15, t=55, b=25),
+        font=dict(family="Poppins, sans-serif", size=11),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        legend_title_text="",
     )
-    jarak = px.scatter(data, x="mileage_km", y="Harga (juta Rp)", color="tipe_bahan_bakar",
-                       hover_data=["brand", "model_clean", "year"], opacity=.55,
-                       title="Harga vs Jarak Tempuh", labels={"mileage_km": "Jarak tempuh (km)", "tipe_bahan_bakar": "Bahan bakar"},
-                       color_discrete_sequence=["#36533F", "#C36B48", "#B99A64", "#8099AE"])
-    jarak.update_layout(height=390, margin=dict(t=55, l=10, r=10, b=25))
-    a, b = st.columns(2)
-    a.plotly_chart(harga, use_container_width=True)
-    b.plotly_chart(jarak, use_container_width=True)
+    return fig
 
-    numerik = [c for c in ["price", "year", "mileage_km", "engine_cc_clean", "kapasitas_kursi", "velg_depan_inci"] if c in data]
-    corr = data[numerik].corr(method="spearman").loc[numerik, "price"].drop("price").sort_values()
-    nama = {"year": "Tahun produksi", "mileage_km": "Jarak tempuh", "engine_cc_clean": "Kapasitas mesin", "kapasitas_kursi": "Kapasitas kursi", "velg_depan_inci": "Velg depan"}
-    ringkas = corr.rename(index=nama).reset_index(); ringkas.columns = ["Faktor", "Korelasi"]
-    fig_corr = px.bar(ringkas, x="Korelasi", y="Faktor", orientation="h", color="Korelasi", color_continuous_scale=["#C36B48", "#F4F0E7", "#36533F"], title="Korelasi Spearman dengan Harga")
-    fig_corr.update_layout(height=320, coloraxis_showscale=False, margin=dict(t=55, l=10, r=10, b=20))
-    kiri, kanan = st.columns([1.35, .9])
-    kiri.plotly_chart(fig_corr, use_container_width=True)
-    with kanan:
-        with st.container(border=True):
-            st.markdown("#### Insight Cepat")
-            terkuat = ringkas.iloc[ringkas.Korelasi.abs().idxmax()]
-            st.markdown(f"• Faktor terkuat: **{terkuat.Faktor}** ({terkuat.Korelasi:.2f}).")
-            st.markdown("• Nilai positif berarti cenderung naik bersama harga; negatif berarti berlawanan arah.")
-            st.caption("Korelasi menggambarkan pola, bukan sebab-akibat.")
 
-def kartu_model(label, nilai, keterangan):
+def _format_rupiah_juta(nilai, desimal=1):
+    if pd.isna(nilai):
+        return "N/A"
+
+    return f"Rp {angka(nilai, desimal)} juta"
+
+
+def _kartu_kpi(label, nilai, keterangan, warna):
     label = html.escape(str(label))
     nilai = html.escape(str(nilai))
     keterangan = html.escape(str(keterangan))
 
-    st.markdown(f"""
-    <div style="
-        background:#FFFDFA;
-        border:1px solid #DED7C9;
-        border-top:4px solid #B99A64;
-        border-radius:15px;
-        padding:18px 20px;
-        min-height:125px;
-        height:100%;
-        box-sizing:border-box;
-        box-shadow:0 3px 12px rgba(23,37,31,.04);
-    ">
-        <div style="
-            color:#727B73;
-            font-size:12px;
-            font-weight:700;
-            letter-spacing:1.2px;
-            margin-bottom:12px;
-        ">{label}</div>
+    st.markdown(
+        f"""
+        <div class="kpi-card {warna}">
+            <div class="kpi-label">{label}</div>
+            <div class="kpi-value">{nilai}</div>
+            <div class="kpi-description">{keterangan}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-        <div style="
-            color:#192B24;
-            font-size:clamp(19px, 2vw, 29px);
-            font-weight:750;
-            line-height:1.25;
-            overflow-wrap:anywhere;
-        ">{nilai}</div>
 
-        <div style="
-            color:#858B82;
-            font-size:11px;
-            margin-top:8px;
-        ">{keterangan}</div>
-    </div>
-    """, unsafe_allow_html=True)
+def _pesan_kosong(pesan):
+    st.info(pesan)
 
+
+# =========================================================
+# 2. HALAMAN EKSPLORASI HARGA
+# =========================================================
+
+def eksplorasi(df):
+    st.markdown("### Eksplorasi Pola Harga")
+
+    st.caption(
+        "Bandingkan distribusi harga kendaraan berdasarkan merek, "
+        "jarak tempuh, dan karakteristik kendaraan."
+    )
+
+    data = df.copy()
+
+    kolom_wajib = ["brand", "price", "mileage_km"]
+
+    if not all(kolom in data.columns for kolom in kolom_wajib):
+        st.warning(
+            "Dataset belum memiliki kolom yang diperlukan "
+            "untuk eksplorasi harga."
+        )
+        return
+
+    data["price"] = pd.to_numeric(
+        data["price"],
+        errors="coerce"
+    )
+
+    data["mileage_km"] = pd.to_numeric(
+        data["mileage_km"],
+        errors="coerce"
+    )
+
+    data = data.dropna(
+        subset=["brand", "price"]
+    )
+
+    data = data[data["price"] > 0].copy()
+
+    if data.empty:
+        _pesan_kosong("Tidak ada data harga yang dapat ditampilkan.")
+        return
+
+    data["price_juta"] = data["price"] / 1_000_000
+
+    # -----------------------------------------------------
+    # FILTER
+    # -----------------------------------------------------
+
+    with st.expander("Filter eksplorasi", expanded=False):
+        daftar_merek = sorted(
+            data["brand"].dropna().unique().tolist()
+        )
+
+        merek_awal = (
+            data["brand"]
+            .value_counts()
+            .head(min(8, len(daftar_merek)))
+            .index.tolist()
+        )
+
+        pilihan_merek = st.multiselect(
+            "Pilih merek kendaraan",
+            options=daftar_merek,
+            default=merek_awal,
+            key="compact_merek",
+        )
+
+        if "tipe_bahan_bakar" in data.columns:
+            daftar_bahan = sorted(
+                data["tipe_bahan_bakar"].dropna().unique().tolist()
+            )
+
+            pilihan_bahan = st.multiselect(
+                "Jenis bahan bakar",
+                options=daftar_bahan,
+                default=daftar_bahan,
+                key="compact_bahan",
+            )
+        else:
+            pilihan_bahan = None
+
+    if not pilihan_merek:
+        _pesan_kosong("Pilih minimal satu merek untuk melihat eksplorasi.")
+        return
+
+    data = data[
+        data["brand"].isin(pilihan_merek)
+    ].copy()
+
+    if pilihan_bahan is not None:
+        data = data[
+            data["tipe_bahan_bakar"].isin(pilihan_bahan)
+        ].copy()
+
+    if data.empty:
+        _pesan_kosong("Tidak ada data untuk kombinasi filter tersebut.")
+        return
+
+    # -----------------------------------------------------
+    # KPI
+    # -----------------------------------------------------
+
+    jumlah_listing = len(data)
+    jumlah_merek = data["brand"].nunique()
+    median_harga = data["price_juta"].median()
+    median_jarak = data["mileage_km"].median()
+
+    st.markdown("#### Ringkasan Data")
+
+    k1, k2, k3, k4 = st.columns(4, gap="small")
+
+    with k1:
+        _kartu_kpi(
+            "TOTAL LISTING",
+            angka(jumlah_listing),
+            "Kendaraan dalam filter",
+            "blue",
+        )
+
+    with k2:
+        _kartu_kpi(
+            "JUMLAH MEREK",
+            angka(jumlah_merek),
+            "Merek terpilih",
+            "purple",
+        )
+
+    with k3:
+        _kartu_kpi(
+            "MEDIAN HARGA",
+            _format_rupiah_juta(median_harga),
+            "Harga penawaran",
+            "pink",
+        )
+
+    with k4:
+        _kartu_kpi(
+            "MEDIAN JARAK TEMPUH",
+            f"{angka(median_jarak)} km",
+            "Jarak tempuh kendaraan",
+            "green",
+        )
+
+    st.divider()
+
+    # -----------------------------------------------------
+    # DISTRIBUSI HARGA BERDASARKAN MEREK
+    # -----------------------------------------------------
+
+    st.markdown("#### Distribusi Harga Berdasarkan Merek")
+
+    urutan_merek = (
+        data.groupby("brand")["price_juta"]
+        .median()
+        .sort_values(ascending=False)
+        .index.tolist()
+    )
+
+    fig_harga = _overlapping_density(
+        data=data,
+        kolom="price_juta",
+        kategori="brand",
+        urutan=urutan_merek,
+        log_y=False,
+        judul="Kepadatan Harga per Merek",
+        judul_x="Harga penawaran (juta rupiah)",
+    )
+
+    st.plotly_chart(
+        fig_harga,
+        use_container_width=True,
+    )
+
+    st.caption(
+        "Kurva menunjukkan pola distribusi harga pada setiap merek. "
+        "Garis vertikal putus-putus menunjukkan median harga."
+    )
+
+    # -----------------------------------------------------
+    # JARAK TEMPUH VS HARGA
+    # -----------------------------------------------------
+
+    st.markdown("#### Hubungan Jarak Tempuh dengan Harga")
+
+    data_jarak = data.dropna(
+        subset=["mileage_km", "price_juta"]
+    )
+
+    data_jarak = data_jarak[
+        (data_jarak["mileage_km"] >= 0)
+        & (data_jarak["price_juta"] > 0)
+    ]
+
+    if len(data_jarak) >= 3:
+        warna = (
+            "tipe_bahan_bakar"
+            if "tipe_bahan_bakar" in data_jarak.columns
+            else "brand"
+        )
+
+        hover_cols = [
+            kolom
+            for kolom in ["brand", "model_clean", "year"]
+            if kolom in data_jarak.columns
+        ]
+
+        fig_jarak = px.scatter(
+            data_jarak,
+            x="mileage_km",
+            y="price_juta",
+            color=warna,
+            hover_data=hover_cols,
+            opacity=0.6,
+            color_discrete_sequence=WARNA,
+            labels={
+                "mileage_km": "Jarak tempuh (km)",
+                "price_juta": "Harga (juta rupiah)",
+                "tipe_bahan_bakar": "Bahan bakar",
+                "brand": "Merek",
+            },
+            title="Harga vs Jarak Tempuh",
+        )
+
+        fig_jarak.update_traces(
+            marker=dict(size=6)
+        )
+
+        _layout_chart(fig_jarak, 350)
+
+        st.plotly_chart(
+            fig_jarak,
+            use_container_width=True,
+        )
+
+        korelasi = data_jarak[
+            ["mileage_km", "price_juta"]
+        ].corr(method="spearman").iloc[0, 1]
+
+        st.info(
+            f"Korelasi Spearman antara jarak tempuh dan harga "
+            f"sebesar **{korelasi:.3f}**. "
+            "Nilai ini menggambarkan arah dan kekuatan hubungan "
+            "monotonik, bukan hubungan sebab-akibat."
+        )
+
+    else:
+        _pesan_kosong(
+            "Data jarak tempuh belum cukup untuk membuat scatter plot."
+        )
+
+    st.divider()
+
+    # -----------------------------------------------------
+    # KORELASI FAKTOR NUMERIK
+    # -----------------------------------------------------
+
+    st.markdown("#### Korelasi Faktor Kendaraan dengan Harga")
+
+    kandidat = [
+        "year",
+        "mileage_km",
+        "engine_cc_clean",
+        "kapasitas_kursi",
+        "velg_depan_inci",
+    ]
+
+    numerik = []
+
+    for kolom in kandidat:
+        if kolom in data.columns:
+            data[kolom] = pd.to_numeric(
+                data[kolom],
+                errors="coerce"
+            )
+
+            if data[kolom].notna().sum() >= 3:
+                numerik.append(kolom)
+
+    if numerik:
+        korelasi_data = data[
+            ["price"] + numerik
+        ].corr(method="spearman")
+
+        korelasi = (
+            korelasi_data["price"]
+            .drop("price")
+            .dropna()
+            .sort_values()
+        )
+
+        if not korelasi.empty:
+            nama_faktor = {
+                "year": "Tahun produksi",
+                "mileage_km": "Jarak tempuh",
+                "engine_cc_clean": "Kapasitas mesin",
+                "kapasitas_kursi": "Kapasitas kursi",
+                "velg_depan_inci": "Velg depan",
+            }
+
+            ringkasan = (
+                korelasi.rename(index=nama_faktor)
+                .rename_axis("Faktor")
+                .reset_index(name="Korelasi")
+            )
+
+            fig_corr = px.bar(
+                ringkasan,
+                x="Korelasi",
+                y="Faktor",
+                orientation="h",
+                color="Korelasi",
+                color_continuous_scale=[
+                    WARNA[3],
+                    "#EDEEF5",
+                    WARNA[0],
+                ],
+                range_color=[-1, 1],
+                title="Korelasi Spearman dengan Harga",
+                labels={
+                    "Korelasi": "Koefisien Spearman",
+                    "Faktor": "",
+                },
+            )
+
+            fig_corr.add_vline(
+                x=0,
+                line_color="#777777",
+                line_dash="dash",
+            )
+
+            _layout_chart(fig_corr, 320)
+            fig_corr.update_layout(
+                coloraxis_showscale=False
+            )
+
+            kiri, kanan = st.columns([1.25, 0.9])
+
+            with kiri:
+                st.plotly_chart(
+                    fig_corr,
+                    use_container_width=True,
+                )
+
+            with kanan:
+                st.markdown("#### Insight Cepat")
+
+                terkuat = korelasi.abs().idxmax()
+                nilai_terkuat = korelasi.loc[terkuat]
+
+                nama_terkuat = nama_faktor.get(
+                    terkuat,
+                    terkuat
+                )
+
+                arah = (
+                    "positif"
+                    if nilai_terkuat > 0
+                    else "negatif"
+                    if nilai_terkuat < 0
+                    else "netral"
+                )
+
+                st.metric(
+                    "Faktor dengan korelasi terkuat",
+                    nama_terkuat,
+                    f"{nilai_terkuat:.3f}",
+                )
+
+                st.write(
+                    f"Hubungan faktor tersebut dengan harga "
+                    f"memiliki arah **{arah}**."
+                )
+
+                st.caption(
+                    "Korelasi menunjukkan pola hubungan, "
+                    "bukan bukti sebab-akibat."
+                )
+
+        else:
+            _pesan_kosong(
+                "Belum terdapat korelasi yang dapat dihitung."
+            )
+
+    else:
+        _pesan_kosong(
+            "Tidak tersedia variabel numerik yang cukup "
+            "untuk analisis korelasi."
+        )
+
+
+# =========================================================
+# 3. HALAMAN PEMODELAN
+# =========================================================
 
 def model():
     path = ROOT / "hasil_pemodelan.joblib"
 
     if not path.exists():
-        st.warning("Hasil pemodelan belum tersedia.")
+        st.warning(
+            "File hasil_pemodelan.joblib belum ditemukan."
+        )
         return
 
-    hasil = joblib.load(path)
-    evaluasi = hasil["evaluasi_testing"]
-
-        # HEADER KPI
-    st.markdown("### Ringkasan Performa Model")
-
-    # Baris pertama
-    a, b = st.columns(2, gap="medium")
-
-    with a:
-        with st.container(border=True):
-            st.caption("MODEL TERBAIK")
-            st.metric(
-                label="",
-                value=hasil["model_terbaik"],
-                help="Dipilih berdasarkan MAE cross-validation."
-            )
-            st.caption("Model dengan rata-rata kesalahan CV terendah.")
-
-    with b:
-        with st.container(border=True):
-            st.caption("MAE TESTING")
-            st.metric(
-                label="",
-                value=f"Rp {evaluasi['MAE'] / 1_000_000:,.1f} jt",
-                help="Mean Absolute Error."
-            )
-            st.caption("Rata-rata selisih absolut prediksi dengan harga aktual.")
-
-    # Baris kedua
-    c, d = st.columns(2, gap="medium")
-
-    with c:
-        with st.container(border=True):
-            st.caption("RMSE TESTING")
-            st.metric(
-                label="",
-                value=f"Rp {evaluasi['RMSE'] / 1_000_000:,.1f} jt",
-                help="Root Mean Squared Error."
-            )
-            st.caption("Memberi penalti lebih besar pada kesalahan prediksi besar.")
-
-    with d:
-        with st.container(border=True):
-            st.caption("R² TESTING")
-            st.metric(
-                label="",
-                value=f"{evaluasi['R2']:.3f}",
-                help="Koefisien determinasi."
-            )
-            st.caption("Proporsi variasi harga yang dijelaskan oleh model.")
-
-    st.caption(
-        "MAE dan RMSE ditampilkan dalam juta rupiah (jt). "
-        "Hasil evaluasi merupakan gambaran performa model pada data testing."
-    )
-
-    # PERBANDINGAN MODEL
-    st.divider()
-    st.markdown("### Perbandingan Performa Model")
-
-    cv = hasil["cv"].copy()
-
-    kiri, kanan = st.columns([1, 1.15], gap="large")
-
-    with kiri:
-        tabel = cv.rename(columns={
-            "CV MAE": "MAE CV (Rp)",
-            "CV RMSE": "RMSE CV (Rp)",
-            "CV R²": "R² CV"
-        })
-
-        kolom_format = {
-            "MAE CV (Rp)": "Rp {:,.0f}",
-            "RMSE CV (Rp)": "Rp {:,.0f}",
-            "R² CV": "{:.3f}"
-        }
-
-        st.dataframe(
-            tabel.style.format({
-                k: v for k, v in kolom_format.items()
-                if k in tabel.columns
-            }),
-            hide_index=True,
-            width="stretch"
+    try:
+        hasil = joblib.load(path)
+    except Exception as error:
+        st.error(
+            f"File hasil pemodelan gagal dibaca: {error}"
         )
+        return
 
-    with kanan:
-        fig_cv = px.bar(
-            cv,
-            x="Model",
-            y="CV MAE",
-            color="Model",
-            text_auto=".2s",
-            title="Perbandingan MAE Cross-validation",
-            labels={"CV MAE": "MAE (rupiah)", "Model": ""},
-            color_discrete_sequence=[
-                "#36533F", "#C36B48", "#B99A64"
-            ]
+    if not isinstance(hasil, dict):
+        st.error(
+            "Format hasil pemodelan tidak sesuai. "
+            "File harus berisi dictionary."
         )
+        return
 
-        fig_cv.update_traces(
-            textposition="outside",
-            cliponaxis=False
-        )
-
-        fig_cv.update_layout(
-            height=350,
-            showlegend=False,
-            margin=dict(t=60, l=15, r=15, b=35),
-            paper_bgcolor="rgba(0,0,0,0)",
-            plot_bgcolor="rgba(0,0,0,0)",
-            font=dict(color="#26342E", size=11),
-            yaxis=dict(
-                showgrid=True,
-                gridcolor="#E8E2D7",
-                title="MAE (rupiah)"
-            ),
-            xaxis=dict(showgrid=False)
-        )
-
-        st.plotly_chart(fig_cv, use_container_width=True)
-
-    # AKTUAL VS PREDIKSI
-    st.divider()
-    st.markdown("### Evaluasi Prediksi")
-
-    pred = hasil["prediksi_testing"].copy()
-
-    pred["Aktual (juta Rp)"] = pred["Harga Aktual"] / 1e6
-    pred["Prediksi (juta Rp)"] = pred["Harga Prediksi"] / 1e6
-
-    fig_pred = px.scatter(
-        pred,
-        x="Aktual (juta Rp)",
-        y="Prediksi (juta Rp)",
-        opacity=.55,
-        title="Harga Aktual vs Harga Prediksi",
-        labels={
-            "Aktual (juta Rp)": "Harga aktual (juta Rp)",
-            "Prediksi (juta Rp)": "Harga prediksi (juta Rp)"
-        },
-        color_discrete_sequence=["#657D65"]
-    )
-
-    batas = [
-        min(
-            pred["Aktual (juta Rp)"].min(),
-            pred["Prediksi (juta Rp)"].min()
-        ),
-        max(
-            pred["Aktual (juta Rp)"].max(),
-            pred["Prediksi (juta Rp)"].max()
-        )
+    kunci_wajib = [
+        "model_terbaik",
+        "evaluasi_testing",
+        "cv",
+        "prediksi_testing",
+        "feature_importance",
     ]
 
-    fig_pred.add_trace(
-        go.Scatter(
-            x=batas,
-            y=batas,
-            mode="lines",
-            name="Prediksi ideal",
-            line=dict(
-                color="#C36B48",
-                dash="dash",
-                width=2
-            )
+    kunci_hilang = [
+        kunci
+        for kunci in kunci_wajib
+        if kunci not in hasil
+    ]
+
+    if kunci_hilang:
+        st.error(
+            "Komponen hasil pemodelan tidak lengkap: "
+            + ", ".join(kunci_hilang)
         )
-    )
+        return
 
-    fig_pred.update_layout(
-        height=390,
-        margin=dict(t=55, l=45, r=20, b=45),
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(color="#26342E", size=11),
-        xaxis=dict(
-            showgrid=False,
-            title="Harga aktual (juta Rp)"
-        ),
-        yaxis=dict(
-            showgrid=True,
-            gridcolor="#E8E2D7",
-            title="Harga prediksi (juta Rp)"
+    evaluasi = hasil["evaluasi_testing"]
+
+    st.markdown("### Ringkasan Performa Model")
+
+    # -----------------------------------------------------
+    # KPI MODEL
+    # -----------------------------------------------------
+
+    col1, col2, col3, col4 = st.columns(4, gap="small")
+
+    with col1:
+        _kartu_kpi(
+            "MODEL TERBAIK",
+            hasil["model_terbaik"],
+            "Berdasarkan MAE cross-validation",
+            "blue",
         )
-    )
 
-    st.plotly_chart(fig_pred, use_container_width=True)
+    with col2:
+        _kartu_kpi(
+            "MAE TESTING",
+            _format_rupiah_juta(
+                evaluasi.get("MAE", np.nan)
+            ),
+            "Rata-rata kesalahan absolut",
+            "purple",
+        )
 
-    # FEATURE IMPORTANCE
-    st.divider()
-    st.markdown("### Fitur yang Paling Membantu Prediksi")
+    with col3:
+        _kartu_kpi(
+            "RMSE TESTING",
+            _format_rupiah_juta(
+                evaluasi.get("RMSE", np.nan)
+            ),
+            "Kesalahan dengan penalti lebih besar",
+            "pink",
+        )
 
-    imp = hasil["feature_importance"].sort_values(
-        "Penurunan Skor",
-        ascending=True
-    )
+    with col4:
+        r2 = evaluasi.get("R2", np.nan)
 
-    fig_imp = px.bar(
-        imp,
-        x="Penurunan Skor",
-        y="Fitur",
-        orientation="h",
-        title="Permutation Feature Importance",
-        color_discrete_sequence=["#36533F"],
-        labels={
-            "Penurunan Skor": "Penurunan skor negatif-MAE",
-            "Fitur": ""
-        }
-    )
-
-    fig_imp.update_layout(
-        height=350,
-        margin=dict(t=55, l=15, r=15, b=30),
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font=dict(color="#26342E", size=11),
-        xaxis=dict(
-            showgrid=True,
-            gridcolor="#E8E2D7"
-        ),
-        yaxis=dict(showgrid=False)
-    )
-
-    st.plotly_chart(fig_imp, use_container_width=True)
+        _kartu_kpi(
+            "R² TESTING",
+            f"{r2:.3f}" if pd.notna(r2) else "N/A",
+            "Koefisien determinasi",
+            "green",
+        )
 
     st.caption(
-        "Feature importance dihitung menggunakan permutation "
-        "importance pada data testing. Semakin besar penurunan "
-        "skor ketika fitur diacak, semakin penting fitur tersebut "
-        "bagi prediksi model. Ini menunjukkan kontribusi prediktif, "
-        "bukan hubungan sebab-akibat."
+        "MAE dan RMSE ditampilkan dalam juta rupiah. "
+        "Evaluasi menunjukkan performa model pada data testing."
     )
 
+    st.divider()
+
+    # -----------------------------------------------------
+    # PERBANDINGAN MODEL
+    # -----------------------------------------------------
+
+    st.markdown("### Perbandingan Performa Model")
+
+    cv = pd.DataFrame(hasil["cv"]).copy()
+
+    kolom_cv = ["Model", "CV MAE"]
+
+    if not all(k in cv.columns for k in kolom_cv):
+        st.warning(
+            "Data cross-validation tidak memiliki kolom "
+            "Model dan CV MAE."
+        )
+    elif cv.empty:
+        _pesan_kosong("Data cross-validation masih kosong.")
+    else:
+        kiri, kanan = st.columns([1, 1.15], gap="medium")
+
+        with kiri:
+            tabel = cv.rename(
+                columns={
+                    "CV MAE": "MAE CV (Rp)",
+                    "CV RMSE": "RMSE CV (Rp)",
+                    "CV R²": "R² CV",
+                }
+            )
+
+            format_kolom = {}
+
+            if "MAE CV (Rp)" in tabel.columns:
+                format_kolom["MAE CV (Rp)"] = "Rp {:,.0f}"
+
+            if "RMSE CV (Rp)" in tabel.columns:
+                format_kolom["RMSE CV (Rp)"] = "Rp {:,.0f}"
+
+            if "R² CV" in tabel.columns:
+                format_kolom["R² CV"] = "{:.3f}"
+
+            st.dataframe(
+                tabel.style.format(format_kolom),
+                use_container_width=True,
+                hide_index=True,
+            )
+
+        with kanan:
+            fig_cv = px.bar(
+                cv,
+                x="Model",
+                y="CV MAE",
+                color="Model",
+                text_auto=".2s",
+                title="Perbandingan MAE Cross-validation",
+                labels={
+                    "CV MAE": "MAE (rupiah)",
+                    "Model": "",
+                },
+                color_discrete_sequence=WARNA,
+            )
+
+            fig_cv.update_traces(
+                textposition="outside",
+                cliponaxis=False,
+            )
+
+            _layout_chart(fig_cv, 350)
+            fig_cv.update_layout(
+                showlegend=False,
+            )
+
+            st.plotly_chart(
+                fig_cv,
+                use_container_width=True,
+            )
+
+    st.divider()
+
+    # -----------------------------------------------------
+    # AKTUAL VS PREDIKSI
+    # -----------------------------------------------------
+
+    st.markdown("### Evaluasi Prediksi")
+
+    pred = pd.DataFrame(
+        hasil["prediksi_testing"]
+    ).copy()
+
+    kolom_pred = [
+        "Harga Aktual",
+        "Harga Prediksi",
+    ]
+
+    if not all(k in pred.columns for k in kolom_pred):
+        st.warning(
+            "Data prediksi tidak memiliki kolom "
+            "Harga Aktual dan Harga Prediksi."
+        )
+    elif pred.empty:
+        _pesan_kosong("Data prediksi testing masih kosong.")
+    else:
+        pred["Harga Aktual"] = pd.to_numeric(
+            pred["Harga Aktual"],
+            errors="coerce"
+        )
+
+        pred["Harga Prediksi"] = pd.to_numeric(
+            pred["Harga Prediksi"],
+            errors="coerce"
+        )
+
+        pred = pred.dropna(
+            subset=kolom_pred
+        )
+
+        if not pred.empty:
+            pred["Aktual (juta Rp)"] = (
+                pred["Harga Aktual"] / 1_000_000
+            )
+
+            pred["Prediksi (juta Rp)"] = (
+                pred["Harga Prediksi"] / 1_000_000
+            )
+
+            fig_pred = px.scatter(
+                pred,
+                x="Aktual (juta Rp)",
+                y="Prediksi (juta Rp)",
+                opacity=0.6,
+                title="Harga Aktual vs Harga Prediksi",
+                labels={
+                    "Aktual (juta Rp)": "Harga aktual (juta Rp)",
+                    "Prediksi (juta Rp)": "Harga prediksi (juta Rp)",
+                },
+                color_discrete_sequence=[WARNA[0]],
+            )
+
+            batas = [
+                min(
+                    pred["Aktual (juta Rp)"].min(),
+                    pred["Prediksi (juta Rp)"].min(),
+                ),
+                max(
+                    pred["Aktual (juta Rp)"].max(),
+                    pred["Prediksi (juta Rp)"].max(),
+                ),
+            ]
+
+            fig_pred.add_trace(
+                go.Scatter(
+                    x=batas,
+                    y=batas,
+                    mode="lines",
+                    name="Prediksi ideal",
+                    line=dict(
+                        color=WARNA[3],
+                        dash="dash",
+                        width=2,
+                    ),
+                )
+            )
+
+            _layout_chart(fig_pred, 390)
+
+            fig_pred.update_layout(
+                xaxis_title="Harga aktual (juta Rp)",
+                yaxis_title="Harga prediksi (juta Rp)",
+            )
+
+            st.plotly_chart(
+                fig_pred,
+                use_container_width=True,
+            )
+
+            st.caption(
+                "Titik yang semakin dekat dengan garis prediksi ideal "
+                "menunjukkan hasil prediksi yang semakin mendekati "
+                "harga aktual."
+            )
+        else:
+            _pesan_kosong(
+                "Tidak ada pasangan harga aktual dan prediksi "
+                "yang valid."
+            )
+
+    st.divider()
+
+    # -----------------------------------------------------
+    # FEATURE IMPORTANCE
+    # -----------------------------------------------------
+
+    st.markdown("### Fitur yang Paling Membantu Prediksi")
+
+    imp = pd.DataFrame(
+        hasil["feature_importance"]
+    ).copy()
+
+    kolom_imp = [
+        "Fitur",
+        "Penurunan Skor",
+    ]
+
+    if not all(k in imp.columns for k in kolom_imp):
+        st.warning(
+            "Data feature importance tidak memiliki kolom "
+            "Fitur dan Penurunan Skor."
+        )
+    elif imp.empty:
+        _pesan_kosong("Data feature importance masih kosong.")
+    else:
+        imp["Penurunan Skor"] = pd.to_numeric(
+            imp["Penurunan Skor"],
+            errors="coerce"
+        )
+
+        imp = imp.dropna(
+            subset=["Penurunan Skor"]
+        ).sort_values(
+            "Penurunan Skor",
+            ascending=True,
+        )
+
+        if not imp.empty:
+            fig_imp = px.bar(
+                imp,
+                x="Penurunan Skor",
+                y="Fitur",
+                orientation="h",
+                title="Permutation Feature Importance",
+                color_discrete_sequence=[WARNA[0]],
+                labels={
+                    "Penurunan Skor": "Penurunan skor negatif-MAE",
+                    "Fitur": "",
+                },
+            )
+
+            _layout_chart(
+                fig_imp,
+                max(300, 38 * len(imp) + 100)
+            )
+
+            st.plotly_chart(
+                fig_imp,
+                use_container_width=True,
+            )
+
+            st.caption(
+                "Semakin besar penurunan skor ketika suatu fitur "
+                "diacak, semakin besar kontribusi prediktif fitur "
+                "tersebut pada model. Hasil ini bukan hubungan "
+                "sebab-akibat."
+            )
+        else:
+            _pesan_kosong(
+                "Tidak ada nilai feature importance yang valid."
+            )
+
+    st.divider()
+
+    # -----------------------------------------------------
     # CARA MEMBACA
+    # -----------------------------------------------------
+
     with st.container(border=True):
-        st.markdown("#### Cara Membaca")
+        st.markdown("#### Cara Membaca Hasil Evaluasi")
+
         kiri, kanan = st.columns(2)
 
         with kiri:
             st.markdown(
-                "- **MAE:** semakin kecil, semakin dekat prediksi "
-                "dengan harga aktual."
+                "- **MAE:** rata-rata selisih absolut antara "
+                "prediksi dan harga aktual."
             )
+
             st.markdown(
                 "- **RMSE:** lebih sensitif terhadap kesalahan "
                 "prediksi yang besar."
@@ -352,12 +839,13 @@ def model():
 
         with kanan:
             st.markdown(
-                "- **R²:** semakin dekat ke 1, semakin besar "
-                "variasi harga yang dijelaskan model."
+                "- **R²:** menunjukkan proporsi variasi harga "
+                "yang dapat dijelaskan model."
             )
+
             st.markdown(
                 "- **Feature importance:** menunjukkan fitur "
-                "yang paling membantu model membuat prediksi."
+                "yang membantu model dalam melakukan prediksi."
             )
 
         st.caption(
