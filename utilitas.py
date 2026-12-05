@@ -2,7 +2,13 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 ROOT = Path(__file__).resolve().parent
-WARNA = ["#657754", "#B64B39", "#C58D54", "#29372F", "#8099AE"]
+WARNA = [
+    "#315FAD",  # Royal blue
+    "#58A9DF",  # Sky blue
+    "#8B83B5",  # Lavender
+    "#C77AAE",  # Pink
+    "#6D9C7B",  # Mint green
+]
 @st.cache_data
 def baca_data(sheet="Data_EDA"):
     return pd.read_excel(ROOT / "Carmudi_Final_Dataset.xlsx", sheet_name=sheet)
