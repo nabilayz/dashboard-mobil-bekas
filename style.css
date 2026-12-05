@@ -307,3 +307,28 @@ div[data-testid="stVerticalBlock"] {
         font-size: 1.35rem;
     }
 }
+
+
+/* Sidebar brand */
+.sidebar-brand {
+    padding: 8px 0 20px 0;
+    margin-bottom: 20px;
+    border-bottom: 1px solid rgba(255,255,255,0.25);
+}
+
+.sidebar-eyebrow {
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    line-height: 1.6;
+    color: #D4F2D9;
+    margin-bottom: 8px;
+}
+
+.sidebar-title {
+    font-size: 1.15rem;
+    line-height: 1.35;
+    font-weight: 700;
+    color: #FFFFFF;
+}
+
