@@ -1,37 +1,43 @@
+
 import streamlit as st
 import pandas as pd
 import plotly.express as px
-import plotly.graph_objects as go
 
 
 # ============================================================
-# 1. KONFIGURASI
+# 1. KONFIGURASI WARNA
 # ============================================================
 
 WARNA = {
-    "hijau_tua": "#29372F",
-    "olive": "#657754",
-    "hijau_muda": "#A7B39B",
-    "cream": "#F6F3EA",
-    "terracotta": "#B64B39",
-    "gold": "#C58D54",
-    "abu": "#777777"
+    "biru": "#315FAD",
+    "biru_muda": "#58A9DF",
+    "lavender": "#8B83B5",
+    "pink": "#C77AAE",
+    "hijau": "#6D9C7B",
+    "hijau_tua": "#34764A",
+    "teks": "#202A35",
+    "sekunder": "#78818D",
+    "border": "#E3E6ED",
 }
 
 PALETTE = [
-    "#29372F",
-    "#657754",
+    "#315FAD",
+    "#58A9DF",
+    "#8B83B5",
+    "#C77AAE",
+    "#6D9C7B",
     "#A7B39B",
-    "#C58D54",
-    "#B64B39",
-    "#D9C39B"
+    "#C5B6D9",
+    "#D5A9C7",
+    "#A8C9DF",
+    "#B8D8BE",
 ]
 
 TEMA = "plotly_white"
 
 
 # ============================================================
-# 2. FUNGSI PENDUKUNG
+# 2. FORMAT ANGKA
 # ============================================================
 
 def format_angka(nilai):
@@ -48,18 +54,24 @@ def format_rupiah(nilai):
 def format_juta(nilai):
     if pd.isna(nilai):
         return "Tidak tersedia"
+
     nilai_juta = nilai / 1_000_000
+
     if nilai_juta >= 1_000:
-        return "Rp" + f"{nilai_juta / 1_000:,.1f}".replace(".", ",") + " M"
+        return (
+            "Rp"
+            + f"{nilai_juta / 1_000:,.1f}".replace(".", ",")
+            + " M"
+        )
+
     return "Rp" + format_angka(nilai_juta) + " jt"
 
 
 def cari_kolom(df, pilihan):
-    """
-    Mencari nama kolom berdasarkan beberapa kemungkinan
-    penamaan agar lebih fleksibel.
-    """
-    kolom = {str(c).strip().lower(): c for c in df.columns}
+    kolom = {
+        str(c).strip().lower(): c
+        for c in df.columns
+    }
 
     for nama in pilihan:
         if nama.lower() in kolom:
@@ -68,11 +80,11 @@ def cari_kolom(df, pilihan):
     return None
 
 
+# ============================================================
+# 3. PERSIAPAN DATA
+# ============================================================
+
 def siapkan_data(df):
-    """
-    Menyiapkan salinan DataFrame dan menyeragamkan
-    nama kolom yang digunakan dalam dashboard.
-    """
 
     data = df.copy()
 
@@ -81,11 +93,15 @@ def siapkan_data(df):
         "price": ["price", "harga", "harga mobil"],
         "year": ["year", "tahun", "tahun produksi"],
         "transmisi": [
-            "Transmisi", "transmission", "transmisi mobil"
+            "transmisi",
+            "transmission",
+            "transmisi mobil"
         ],
         "bahan_bakar": [
-            "Tipe Bahan Bakar", "fuel type",
-            "fuel", "bahan bakar", "tipe bahan bakar",
+            "tipe bahan bakar",
+            "fuel type",
+            "fuel",
+            "bahan bakar",
             "tipe_bahan_bakar"
         ]
     }
@@ -98,7 +114,13 @@ def siapkan_data(df):
         if kolom is not None:
             hasil_mapping[nama_baru] = kolom
 
-    wajib = ["brand", "price", "year", "transmisi", "bahan_bakar"]
+    wajib = [
+        "brand",
+        "price",
+        "year",
+        "transmisi",
+        "bahan_bakar"
+    ]
 
     kurang = [
         kolom for kolom in wajib
@@ -107,13 +129,10 @@ def siapkan_data(df):
 
     if kurang:
         st.error(
-            "Beberapa kolom penting belum ditemukan: "
+            "Kolom penting belum ditemukan: "
             + ", ".join(kurang)
         )
-
-        st.write("Kolom yang tersedia dalam dataset:")
-        st.write(data.columns.tolist())
-
+        st.write("Kolom tersedia:", data.columns.tolist())
         return None
 
     data = data.rename(
@@ -123,35 +142,29 @@ def siapkan_data(df):
         }
     )
 
-    # Mengubah harga dan tahun menjadi numerik
     for kolom in ["price", "year"]:
         data[kolom] = pd.to_numeric(
-            data[kolom], errors="coerce"
+            data[kolom],
+            errors="coerce"
         )
 
-    # Membersihkan kategori
     for kolom in [
-        "brand", "transmisi", "bahan_bakar"
+        "brand",
+        "transmisi",
+        "bahan_bakar"
     ]:
         data[kolom] = (
             data[kolom]
             .astype("string")
             .str.strip()
+            .replace(["", "nan", "None", "<NA>"], pd.NA)
         )
 
-        data[kolom] = data[kolom].replace(
-            ["", "nan", "None", "<NA>"],
-            pd.NA
-        )
-
-    # Menghapus harga yang tidak valid
     data = data.dropna(subset=["price"])
-    data = data[data["price"] > 0]
+    data = data[data["price"] > 0].copy()
 
-    # Membuat variabel harga dalam juta
     data["harga_juta"] = data["price"] / 1_000_000
 
-    # Kategori segmen harga
     data["segmen_harga"] = pd.cut(
         data["price"],
         bins=[
@@ -176,126 +189,138 @@ def siapkan_data(df):
 
 
 # ============================================================
-# 3. FUNGSI GRAFIK
+# 4. KPI CARDS
 # ============================================================
 
-def grafik_treemap(data):
+def tampilkan_kpi(total, merek, median, rata_rata):
+
+    kpi = [
+        ("Total Listing", format_angka(total), "blue"),
+        ("Jumlah Merek", format_angka(merek), "purple"),
+        ("Median Harga", format_juta(median), "pink"),
+        ("Rata-rata Harga", format_juta(rata_rata), "green"),
+    ]
+
+    html = '<div class="kpi-grid">'
+
+    for label, nilai, warna in kpi:
+        html += f"""
+        <div class="kpi-card {warna}">
+            <div class="kpi-label">{label}</div>
+            <div class="kpi-value">{nilai}</div>
+        </div>
+        """
+
+    html += "</div>"
+
+    st.markdown(html, unsafe_allow_html=True)
+
+
+# ============================================================
+# 5. GRAFIK TOP MEREK
+# ============================================================
+
+def grafik_merek(data):
+
     frekuensi = (
         data["brand"]
         .dropna()
         .value_counts()
-        .rename_axis("Merek")
-        .reset_index(name="Jumlah Listing")
+        .head(10)
+        .sort_values()
+        .reset_index()
     )
 
-    fig = px.treemap(
+    frekuensi.columns = [
+        "Merek",
+        "Jumlah Listing"
+    ]
+
+    fig = px.bar(
         frekuensi,
-        path=["Merek"],
-        values="Jumlah Listing",
-        color="Jumlah Listing",
-        color_continuous_scale=[
-            "#F6F3EA",
-            "#A7B39B",
-            "#657754",
-            "#29372F"
-        ],
-        title="Komposisi Listing Berdasarkan Merek"
+        x="Jumlah Listing",
+        y="Merek",
+        orientation="h",
+        text="Jumlah Listing",
+        color_discrete_sequence=[WARNA["biru"]]
     )
 
     fig.update_traces(
-        textinfo="label+value+percent root",
+        textposition="outside",
+        marker_line_width=0,
         hovertemplate=(
-            "<b>%{label}</b><br>"
-            "Jumlah listing: %{value}<br>"
-            "Proporsi: %{percentRoot:.1%}"
+            "<b>%{y}</b><br>"
+            "Jumlah listing: %{x:,}"
             "<extra></extra>"
         )
     )
 
     fig.update_layout(
         template=TEMA,
-        height=450,
-        margin=dict(t=55, l=10, r=10, b=10),
-        coloraxis_showscale=False
+        height=330,
+        showlegend=False,
+        margin=dict(t=10, l=5, r=35, b=10),
+        xaxis_title="Jumlah Listing",
+        yaxis_title="",
+        font=dict(family="Poppins", size=11),
+        plot_bgcolor="white",
+        paper_bgcolor="white",
     )
+
+    fig.update_xaxes(showgrid=True, gridcolor="#EEF0F4")
+    fig.update_yaxes(showgrid=False)
 
     return fig, frekuensi
 
 
+# ============================================================
+# 6. GRAFIK DISTRIBUSI HARGA
+# ============================================================
+
 def grafik_histogram(data):
+
     fig = px.histogram(
         data,
         x="harga_juta",
-        nbins=30,
-        color_discrete_sequence=[WARNA["olive"]],
-        title="Distribusi Harga Mobil Bekas",
-        labels={
-            "harga_juta": "Harga (Juta Rupiah)",
-            "count": "Jumlah Listing"
-        }
+        nbins=35,
+        color_discrete_sequence=[WARNA["biru_muda"]],
+    )
+
+    fig.update_traces(
+        marker_line_width=0,
+        hovertemplate=(
+            "Rentang harga: %{x:.0f} juta<br>"
+            "Jumlah listing: %{y}"
+            "<extra></extra>"
+        )
     )
 
     fig.update_layout(
         template=TEMA,
-        height=400,
-        bargap=0.08,
-        xaxis_title="Harga (Juta Rupiah)",
+        height=330,
+        margin=dict(t=10, l=5, r=10, b=10),
+        xaxis_title="Harga (juta rupiah)",
         yaxis_title="Jumlah Listing",
-        margin=dict(t=55, l=15, r=15, b=15)
+        font=dict(family="Poppins", size=11),
+        bargap=0.08,
+        showlegend=False,
+        plot_bgcolor="white",
+        paper_bgcolor="white",
     )
+
+    fig.update_xaxes(showgrid=False)
+    fig.update_yaxes(showgrid=True, gridcolor="#EEF0F4")
 
     return fig
 
 
-def grafik_segmen(data):
-    urutan = [
-        "Di bawah Rp100 juta",
-        "Rp100–250 juta",
-        "Rp250–500 juta",
-        "Rp500 juta–1 miliar",
-        "Di atas Rp1 miliar"
-    ]
+# ============================================================
+# 7. GRAFIK KOMPOSISI
+# ============================================================
+
+def grafik_donut(data, kolom, judul):
 
     ringkasan = (
-        data["segmen_harga"]
-        .value_counts(sort=False)
-        .reindex(urutan, fill_value=0)
-        .rename_axis("Segmen Harga")
-        .reset_index(name="Jumlah Listing")
-    )
-
-    ringkasan["Persentase"] = (
-        ringkasan["Jumlah Listing"]
-        / ringkasan["Jumlah Listing"].sum() * 100
-    )
-
-    fig = px.bar(
-        ringkasan,
-        x="Segmen Harga",
-        y="Jumlah Listing",
-        text="Jumlah Listing",
-        color="Segmen Harga",
-        color_discrete_sequence=PALETTE,
-        title="Jumlah Listing Berdasarkan Segmen Harga"
-    )
-
-    fig.update_traces(
-        textposition="outside"
-    )
-
-    fig.update_layout(
-        template=TEMA,
-        height=400,
-        showlegend=False,
-        xaxis_title="Segmen Harga",
-        yaxis_title="Jumlah Listing"
-    )
-
-    return fig, ringkasan
-
-
-def grafik_komposisi(data, kolom, judul):
-    frekuensi = (
         data[kolom]
         .dropna()
         .value_counts()
@@ -303,153 +328,127 @@ def grafik_komposisi(data, kolom, judul):
         .reset_index(name="Jumlah")
     )
 
-    if frekuensi.empty:
-        return None, frekuensi
+    if ringkasan.empty:
+        return None, ringkasan
 
-    frekuensi["Persentase"] = (
-        frekuensi["Jumlah"]
-        / frekuensi["Jumlah"].sum() * 100
+    fig = px.pie(
+        ringkasan,
+        names="Kategori",
+        values="Jumlah",
+        hole=0.62,
+        color_discrete_sequence=PALETTE
     )
 
-    fig = go.Figure()
-
-    for i, baris in frekuensi.iterrows():
-        fig.add_trace(
-            go.Bar(
-                x=[baris["Persentase"]],
-                y=["Seluruh Listing"],
-                name=str(baris["Kategori"]),
-                orientation="h",
-                marker_color=PALETTE[i % len(PALETTE)],
-                text=f"{baris['Persentase']:.1f}%",
-                textposition="inside",
-                customdata=[[baris["Jumlah"]]],
-                hovertemplate=(
-                    "<b>%{fullData.name}</b><br>"
-                    "Persentase: %{x:.1f}%<br>"
-                    "Jumlah: %{customdata[0]}"
-                    "<extra></extra>"
-                )
-            )
+    fig.update_traces(
+        textposition="inside",
+        textinfo="percent",
+        hovertemplate=(
+            "<b>%{label}</b><br>"
+            "Jumlah: %{value:,}<br>"
+            "Proporsi: %{percent}"
+            "<extra></extra>"
         )
+    )
 
     fig.update_layout(
-        title=judul,
         template=TEMA,
-        barmode="stack",
-        height=230,
-        xaxis=dict(
-            title="Persentase (%)",
-            range=[0, 100]
+        height=270,
+        margin=dict(t=10, l=5, r=5, b=5),
+        showlegend=True,
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.08,
+            xanchor="center",
+            x=0.5,
+            font=dict(size=9)
         ),
-        yaxis=dict(title=""),
-        legend_title="Kategori",
-        margin=dict(t=55, l=10, r=10, b=30)
+        font=dict(family="Poppins", size=10),
     )
 
-    return fig, frekuensi
+    return fig, ringkasan
 
 
 # ============================================================
-# 4. FUNGSI UTAMA DASHBOARD
+# 8. FILTER PASAR
 # ============================================================
 
-def tampilkan_pasar(df):
+def filter_pasar(data):
 
-    # --------------------------------------------------------
-    # PERSIAPAN DATA
-    # --------------------------------------------------------
+    with st.expander("Filter Gambaran Pasar", expanded=False):
 
-    data = siapkan_data(df)
+        kolom1, kolom2 = st.columns(2)
 
-    if data is None or data.empty:
-        return
-
-    st.markdown('<div class="market-title">Snapshot Pasar</div><div class="market-intro">Sesuaikan filter untuk melihat segmen pasar yang kamu incar.</div>', unsafe_allow_html=True)
-
-    # --------------------------------------------------------
-    # FILTER INTERAKTIF
-    # --------------------------------------------------------
-
-    st.sidebar.subheader("Filter Gambaran Pasar")
-
-    merek = sorted(
-        data["brand"].dropna().unique().tolist()
-    )
-
-    pilihan_merek = st.sidebar.multiselect(
-        "Merek Kendaraan",
-        options=merek,
-        default=merek,
-        key="pasar_merek"
-    )
-
-    tahun_valid = data["year"].dropna()
-
-    if not tahun_valid.empty:
-        tahun_min = int(tahun_valid.min())
-        tahun_max = int(tahun_valid.max())
-
-        if tahun_min < tahun_max:
-            pilihan_tahun = st.sidebar.slider(
-                "Tahun Produksi",
-                min_value=tahun_min,
-                max_value=tahun_max,
-                value=(tahun_min, tahun_max),
-                key="pasar_tahun"
+        with kolom1:
+            merek = sorted(
+                data["brand"].dropna().unique().tolist()
             )
-        else:
-            pilihan_tahun = (tahun_min, tahun_max)
-    else:
-        pilihan_tahun = None
 
-    harga_min = float(data["price"].min())
-    harga_max = float(data["price"].max())
+            pilihan_merek = st.multiselect(
+                "Merek Kendaraan",
+                options=merek,
+                default=merek,
+                key="pasar_merek"
+            )
 
-    if harga_min < harga_max:
-        pilihan_harga = st.sidebar.slider(
-            "Rentang Harga (Juta Rupiah)",
-            min_value=int(harga_min / 1_000_000),
-            max_value=int(harga_max / 1_000_000) + 1,
-            value=(
-                int(harga_min / 1_000_000),
-                int(harga_max / 1_000_000) + 1
-            ),
-            key="pasar_harga"
+        with kolom2:
+            tahun_valid = data["year"].dropna()
+
+            if not tahun_valid.empty:
+                tahun_min = int(tahun_valid.min())
+                tahun_max = int(tahun_valid.max())
+
+                if tahun_min < tahun_max:
+                    pilihan_tahun = st.slider(
+                        "Tahun Produksi",
+                        min_value=tahun_min,
+                        max_value=tahun_max,
+                        value=(tahun_min, tahun_max),
+                        key="pasar_tahun"
+                    )
+                else:
+                    pilihan_tahun = (tahun_min, tahun_max)
+            else:
+                pilihan_tahun = None
+
+        kolom3, kolom4 = st.columns(2)
+
+        harga_min = int(data["price"].min() / 1_000_000)
+        harga_max = int(data["price"].max() / 1_000_000) + 1
+
+        with kolom3:
+            pilihan_harga = st.slider(
+                "Rentang Harga (Juta Rupiah)",
+                min_value=harga_min,
+                max_value=max(harga_min + 1, harga_max),
+                value=(harga_min, max(harga_min + 1, harga_max)),
+                key="pasar_harga"
+            )
+
+        with kolom4:
+            transmisi = sorted(
+                data["transmisi"].dropna().unique().tolist()
+            )
+
+            pilihan_transmisi = st.multiselect(
+                "Transmisi",
+                options=transmisi,
+                default=transmisi,
+                key="pasar_transmisi"
+            )
+
+        bahan = sorted(
+            data["bahan_bakar"].dropna().unique().tolist()
         )
-    else:
-        pilihan_harga = (
-            int(harga_min / 1_000_000),
-            int(harga_max / 1_000_000) + 1
+
+        pilihan_bahan = st.multiselect(
+            "Bahan Bakar",
+            options=bahan,
+            default=bahan,
+            key="pasar_bahan"
         )
 
-    daftar_transmisi = sorted(
-        data["transmisi"].dropna().unique().tolist()
-    )
-
-    pilihan_transmisi = st.sidebar.multiselect(
-        "Transmisi",
-        options=daftar_transmisi,
-        default=daftar_transmisi,
-        key="pasar_transmisi"
-    )
-
-    daftar_bahan = sorted(
-        data["bahan_bakar"].dropna().unique().tolist()
-    )
-
-    pilihan_bahan = st.sidebar.multiselect(
-        "Bahan Bakar",
-        options=daftar_bahan,
-        default=daftar_bahan,
-        key="pasar_bahan"
-    )
-
-    # --------------------------------------------------------
-    # MENERAPKAN FILTER
-    # --------------------------------------------------------
-
-    data_filter = data[
+    hasil = data[
         data["brand"].isin(pilihan_merek)
         & data["transmisi"].isin(pilihan_transmisi)
         & data["bahan_bakar"].isin(pilihan_bahan)
@@ -460,12 +459,127 @@ def tampilkan_pasar(df):
     ].copy()
 
     if pilihan_tahun is not None:
-        data_filter = data_filter[
-            data_filter["year"].between(
+        hasil = hasil[
+            hasil["year"].between(
                 pilihan_tahun[0],
                 pilihan_tahun[1]
             )
         ]
+
+    return hasil
+
+
+# ============================================================
+# 9. INSIGHT PASAR
+# ============================================================
+
+def tampilkan_insight(data, frekuensi_merek):
+
+    st.markdown("**Insight Pasar**")
+
+    total = len(data)
+
+    if total == 0:
+        return
+
+    merek_utama = data["brand"].value_counts()
+
+    segmen = data["segmen_harga"].value_counts()
+
+    transmisi = data["transmisi"].value_counts()
+    bahan = data["bahan_bakar"].value_counts()
+
+    median = data["price"].median()
+    rata = data["price"].mean()
+
+    kolom1, kolom2 = st.columns(2)
+
+    with kolom1:
+        if not merek_utama.empty:
+            st.markdown(
+                f"""
+                <div class="insight-card">
+                    <b>Merek paling dominan</b>
+                    <p>{merek_utama.index[0]} memiliki
+                    {format_angka(merek_utama.iloc[0])} listing.</p>
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
+
+        if not segmen.empty:
+            st.markdown(
+                f"""
+                <div class="insight-card">
+                    <b>Segmen harga terbanyak</b>
+                    <p>{segmen.index[0]} merupakan
+                    kelompok harga dengan listing terbanyak.</p>
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
+
+    with kolom2:
+        if not transmisi.empty:
+            st.markdown(
+                f"""
+                <div class="insight-card">
+                    <b>Transmisi dominan</b>
+                    <p>{transmisi.index[0]} mencakup
+                    {transmisi.iloc[0] / total * 100:.1f}% listing.</p>
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
+
+        if not bahan.empty:
+            st.markdown(
+                f"""
+                <div class="insight-card">
+                    <b>Bahan bakar dominan</b>
+                    <p>{bahan.index[0]} mencakup
+                    {bahan.iloc[0] / total * 100:.1f}% listing.</p>
+                </div>
+                """,
+                unsafe_allow_html=True
+            )
+
+    if rata > median:
+        st.caption(
+            "Rata-rata harga lebih tinggi daripada median. "
+            "Beberapa kendaraan berharga tinggi dapat "
+            "memengaruhi nilai rata-rata."
+        )
+    elif rata < median:
+        st.caption(
+            "Rata-rata harga lebih rendah daripada median. "
+            "Beberapa kendaraan berharga rendah dapat "
+            "memengaruhi nilai rata-rata."
+        )
+
+
+# ============================================================
+# 10. DASHBOARD UTAMA
+# ============================================================
+
+def tampilkan_pasar(df):
+
+    data = siapkan_data(df)
+
+    if data is None or data.empty:
+        return
+
+    st.markdown(
+        '<div class="market-title">Snapshot Pasar</div>'
+        '<div class="market-intro">'
+        'Ringkasan karakteristik pasar mobil bekas '
+        'berdasarkan data listing.'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+    # Filter ditempatkan di konten, bukan sidebar
+    data_filter = filter_pasar(data)
 
     if data_filter.empty:
         st.warning(
@@ -478,305 +592,105 @@ def tampilkan_pasar(df):
         f"dari {format_angka(len(data))} listing."
     )
 
-    # --------------------------------------------------------
     # KPI
-    # --------------------------------------------------------
-
-    total_listing = len(data_filter)
-    total_merek = data_filter["brand"].nunique()
-    median_harga = data_filter["price"].median()
-    rata_harga = data_filter["price"].mean()
-
-    kpi1, kpi2, kpi3, kpi4 = st.columns(4)
-
-    with kpi1:
-        st.metric(
-            "Total Listing",
-            format_angka(total_listing)
-        )
-
-    with kpi2:
-        st.metric(
-            "Jumlah Merek",
-            format_angka(total_merek)
-        )
-
-    with kpi3:
-        st.metric(
-            "Median Harga",
-            format_juta(median_harga)
-        )
-
-    with kpi4:
-        st.metric(
-            "Rata-rata Harga",
-            format_juta(rata_harga)
-        )
-
-    # Ringkasan visual utama: dibuat ringkas agar pembaca memperoleh pola pasar
-    # sebelum membuka rincian tabel atau statistik lengkap.
-    frekuensi_merek = (
-        data_filter["brand"].value_counts().head(10).sort_values().reset_index()
-    )
-    frekuensi_merek.columns = ["Merek", "Jumlah Listing"]
-    fig_merek = px.bar(
-        frekuensi_merek,
-        x="Jumlah Listing",
-        y="Merek",
-        orientation="h",
-        text="Jumlah Listing",
-        title="Top 10 Merek Berdasarkan Jumlah Listing",
-        color_discrete_sequence=["#36533F"],
-    )
-    fig_merek.update_traces(textposition="outside")
-    fig_merek.update_layout(
-        height=390, showlegend=False, margin=dict(t=55, l=10, r=35, b=20),
-        xaxis_title="Jumlah listing", yaxis_title=""
+    tampilkan_kpi(
+        total=len(data_filter),
+        merek=data_filter["brand"].nunique(),
+        median=data_filter["price"].median(),
+        rata_rata=data_filter["price"].mean()
     )
 
-    fig_hist = grafik_histogram(data_filter)
-    fig_hist.update_layout(
-        title="Distribusi Harga Penawaran", height=390,
-        margin=dict(t=55, l=10, r=15, b=20)
-    )
+    # Grafik utama
+    st.markdown("### Struktur Pasar")
 
-    kiri, kanan = st.columns(2, gap="medium")
-    with kiri:
-        st.plotly_chart(fig_merek, use_container_width=True)
-    with kanan:
-        st.plotly_chart(fig_hist, use_container_width=True)
+    kolom1, kolom2 = st.columns(2, gap="medium")
 
-    def donut(kolom, judul):
-        ringkas = data_filter[kolom].value_counts().rename_axis("Kategori").reset_index(name="Jumlah")
-        fig = px.pie(
-            ringkas, names="Kategori", values="Jumlah", hole=.62, title=judul,
-            color_discrete_sequence=["#36533F", "#C36B48", "#B99A64", "#8FA876", "#8099AE"],
-        )
-        fig.update_traces(textinfo="percent", textposition="inside")
-        fig.update_layout(height=320, margin=dict(t=55, l=10, r=10, b=10), legend_title="")
-        return fig, ringkas
+    fig_merek, frekuensi_merek = grafik_merek(data_filter)
+    fig_harga = grafik_histogram(data_filter)
 
-    fig_trans, tabel_trans = donut("transmisi", "Komposisi Transmisi")
-    fig_bahan, tabel_bahan = donut("bahan_bakar", "Komposisi Bahan Bakar")
-    segmen = data_filter["segmen_harga"].value_counts()
-    segmen_utama = segmen.idxmax() if not segmen.empty else "Tidak tersedia"
-    merek_utama = frekuensi_merek.iloc[-1] if not frekuensi_merek.empty else None
-    transmisi_utama = tabel_trans.iloc[0] if not tabel_trans.empty else None
-    bahan_utama = tabel_bahan.iloc[0] if not tabel_bahan.empty else None
-
-    kolom_trans, kolom_bahan, kolom_insight = st.columns([1, 1, 1.12], gap="medium")
-    with kolom_trans:
-        st.plotly_chart(fig_trans, use_container_width=True)
-    with kolom_bahan:
-        st.plotly_chart(fig_bahan, use_container_width=True)
-    with kolom_insight:
-        with st.container(border=True):
-            st.markdown("#### Insight Pasar")
-            if merek_utama is not None:
-                st.markdown(f"• **{merek_utama['Merek']}** memiliki listing terbanyak: {format_angka(merek_utama['Jumlah Listing'])} mobil.")
-            st.markdown(f"• Listing paling terkonsentrasi pada segmen **{segmen_utama}**.")
-            if transmisi_utama is not None:
-                st.markdown(f"• **{transmisi_utama['Kategori']}** mendominasi transmisi ({transmisi_utama['Jumlah'] / total_listing * 100:.0f}%).")
-            if bahan_utama is not None:
-                st.markdown(f"• Bahan bakar paling umum: **{bahan_utama['Kategori']}** ({bahan_utama['Jumlah'] / total_listing * 100:.0f}%).")
-            st.caption("Insight berubah mengikuti filter yang dipilih di sidebar.")
-
-    with st.expander("Lihat data dan statistik lengkap"):
-        st.dataframe(data_filter, use_container_width=True, hide_index=True)
-        st.download_button(
-            "Unduh data hasil filter",
-            data=data_filter.to_csv(index=False).encode("utf-8-sig"),
-            file_name="data_gambaran_pasar.csv",
-            mime="text/csv",
-        )
-
-    st.caption("Harga adalah harga penawaran. Analisis ini bersifat deskriptif dan tidak menunjukkan hubungan sebab-akibat.")
-    return
-
-    st.divider()
-
-    # --------------------------------------------------------
-    # KOMPOSISI MEREK
-    # --------------------------------------------------------
-
-    st.subheader("Komposisi Merek Kendaraan")
-
-    fig_tree, tabel_merek = grafik_treemap(data_filter)
-
-    col1, col2 = st.columns([1.6, 1])
-
-    with col1:
+    with kolom1:
+        st.markdown("**Top 10 Merek Kendaraan**")
         st.plotly_chart(
-            fig_tree,
-            use_container_width=True
+            fig_merek,
+            use_container_width=True,
+            config={"displayModeBar": False}
         )
 
-    with col2:
-        st.markdown("**10 Merek dengan Listing Terbanyak**")
-
-        st.dataframe(
-            tabel_merek.head(10),
-            hide_index=True,
-            use_container_width=True
+    with kolom2:
+        st.markdown("**Distribusi Harga Penawaran**")
+        st.plotly_chart(
+            fig_harga,
+            use_container_width=True,
+            config={"displayModeBar": False}
         )
 
-        if not tabel_merek.empty:
-            top = tabel_merek.iloc[0]
+    # Komposisi kendaraan
+    st.markdown("### Karakteristik Kendaraan")
 
-            st.info(
-                f"Merek dengan listing terbanyak adalah "
-                f"**{top['Merek']}**, sebanyak "
-                f"**{format_angka(top['Jumlah Listing'])} listing**."
-            )
+    col_trans, col_bahan = st.columns(2, gap="medium")
 
-    st.divider()
-
-    # --------------------------------------------------------
-    # DISTRIBUSI HARGA
-    # --------------------------------------------------------
-
-    st.subheader("Distribusi Harga Mobil Bekas")
-
-    fig_hist = grafik_histogram(data_filter)
-
-    st.plotly_chart(
-        fig_hist,
-        use_container_width=True
+    fig_trans, tabel_trans = grafik_donut(
+        data_filter,
+        "transmisi",
+        "Komposisi Transmisi"
     )
 
-    st.caption(
-        "Histogram menunjukkan frekuensi kendaraan pada "
-        "setiap kelompok harga. Konsentrasi batang yang lebih "
-        "tinggi menunjukkan kelompok harga dengan jumlah "
-        "listing lebih banyak."
+    fig_bahan, tabel_bahan = grafik_donut(
+        data_filter,
+        "bahan_bakar",
+        "Komposisi Bahan Bakar"
     )
 
-    st.divider()
-
-    # --------------------------------------------------------
-    # SEGMEN HARGA
-    # --------------------------------------------------------
-
-    st.subheader("Segmen Harga Kendaraan")
-
-    fig_segmen, tabel_segmen = grafik_segmen(data_filter)
-
-    st.plotly_chart(
-        fig_segmen,
-        use_container_width=True
-    )
-
-    st.dataframe(
-        tabel_segmen.round(2),
-        hide_index=True,
-        use_container_width=True
-    )
-
-    st.caption(
-        "Segmen harga dibagi menjadi lima kategori, mulai dari "
-        "di bawah Rp100 juta hingga di atas Rp1 miliar. "
-        "Pembagian ini digunakan untuk mempermudah eksplorasi "
-        "kelompok harga kendaraan."
-    )
-
-    st.divider()
-
-    # --------------------------------------------------------
-    # KOMPOSISI TRANSMISI DAN BAHAN BAKAR
-    # --------------------------------------------------------
-
-    st.subheader("Komposisi Transmisi dan Bahan Bakar")
-
-    col1, col2 = st.columns(2)
-
-    with col1:
-        fig_trans, tabel_trans = grafik_komposisi(
-            data_filter,
-            "transmisi",
-            "Komposisi Transmisi"
-        )
-
+    with col_trans:
+        st.markdown("**Komposisi Transmisi**")
         if fig_trans is not None:
             st.plotly_chart(
                 fig_trans,
-                use_container_width=True
+                use_container_width=True,
+                config={"displayModeBar": False}
             )
 
-            st.dataframe(
-                tabel_trans.round(2),
-                hide_index=True,
-                use_container_width=True
-            )
-
-    with col2:
-        fig_bahan, tabel_bahan = grafik_komposisi(
-            data_filter,
-            "bahan_bakar",
-            "Komposisi Bahan Bakar"
-        )
-
+    with col_bahan:
+        st.markdown("**Komposisi Bahan Bakar**")
         if fig_bahan is not None:
             st.plotly_chart(
                 fig_bahan,
-                use_container_width=True
+                use_container_width=True,
+                config={"displayModeBar": False}
+            )
+
+    # Insight
+    st.markdown("### Ringkasan Temuan")
+    tampilkan_insight(data_filter, frekuensi_merek)
+
+    # Data lengkap
+    with st.expander("Lihat data dan statistik lengkap"):
+
+        st.markdown("**Statistik Deskriptif**")
+
+        kolom_numerik = data_filter.select_dtypes(
+            include="number"
+        ).columns.tolist()
+
+        kolom_statistik = [
+            kolom for kolom in kolom_numerik
+            if kolom != "harga_juta"
+        ]
+
+        if kolom_statistik:
+            statistik = (
+                data_filter[kolom_statistik]
+                .describe()
+                .T
+                .round(2)
             )
 
             st.dataframe(
-                tabel_bahan.round(2),
-                hide_index=True,
+                statistik,
                 use_container_width=True
             )
 
-    st.divider()
-
-    # --------------------------------------------------------
-    # STATISTIK DESKRIPTIF
-    # --------------------------------------------------------
-
-    st.subheader("Statistik Deskriptif")
-
-    kolom_numerik = data_filter.select_dtypes(
-        include="number"
-    ).columns.tolist()
-
-    kolom_statistik = [
-        kolom for kolom in kolom_numerik
-        if kolom not in ["harga_juta"]
-    ]
-
-    if kolom_statistik:
-
-        statistik = data_filter[
-            kolom_statistik
-        ].describe().T
-
-        statistik = statistik.rename(
-            columns={
-                "count": "Jumlah Data",
-                "mean": "Rata-rata",
-                "std": "Standar Deviasi",
-                "min": "Minimum",
-                "25%": "Kuartil 1",
-                "50%": "Median",
-                "75%": "Kuartil 3",
-                "max": "Maksimum"
-            }
-        )
-
-        st.dataframe(
-            statistik.round(2),
-            use_container_width=True
-        )
-
-    st.divider()
-
-    # --------------------------------------------------------
-    # TABEL EKSPLORASI DATA
-    # --------------------------------------------------------
-
-    st.subheader("Eksplorasi Data Kendaraan")
-
-    with st.expander("Lihat tabel data kendaraan"):
+        st.markdown("**Data Kendaraan**")
 
         st.dataframe(
             data_filter,
@@ -793,90 +707,8 @@ def tampilkan_pasar(df):
             mime="text/csv"
         )
 
-    # --------------------------------------------------------
-    # INTERPRETASI OTOMATIS
-    # --------------------------------------------------------
-
-    st.divider()
-
-    st.subheader("Interpretasi Gambaran Pasar")
-
-    st.markdown("**1. Komposisi Merek**")
-
-    if not tabel_merek.empty:
-        top = tabel_merek.iloc[0]
-
-        proporsi = (
-            top["Jumlah Listing"] / total_listing * 100
-        )
-
-        st.write(
-            f"Merek {top['Merek']} memiliki jumlah listing "
-            f"terbanyak, yaitu {format_angka(top['Jumlah Listing'])} "
-            f"kendaraan atau {proporsi:.2f}% dari keseluruhan "
-            f"listing yang ditampilkan."
-        )
-
-    st.markdown("**2. Distribusi Harga**")
-
-    if rata_harga > median_harga:
-        st.write(
-            f"Rata-rata harga sebesar {format_rupiah(rata_harga)}, "
-            f"lebih tinggi daripada median sebesar "
-            f"{format_rupiah(median_harga)}. Perbedaan ini "
-            "mengindikasikan bahwa beberapa kendaraan dengan "
-            "harga relatif tinggi dapat memengaruhi nilai rata-rata."
-        )
-    elif rata_harga < median_harga:
-        st.write(
-            f"Rata-rata harga sebesar {format_rupiah(rata_harga)}, "
-            f"lebih rendah daripada median sebesar "
-            f"{format_rupiah(median_harga)}. Hal ini menunjukkan "
-            "bahwa beberapa kendaraan dengan harga relatif rendah "
-            "dapat memengaruhi nilai rata-rata."
-        )
-    else:
-        st.write(
-            "Rata-rata harga dan median memiliki nilai yang sama."
-        )
-
-    st.markdown("**3. Segmen Harga**")
-
-    segmen_terbanyak = tabel_segmen.loc[
-        tabel_segmen["Jumlah Listing"].idxmax()
-    ]
-
-    st.write(
-        f"Segmen harga dengan jumlah listing terbanyak adalah "
-        f"**{segmen_terbanyak['Segmen Harga']}**, dengan "
-        f"{format_angka(segmen_terbanyak['Jumlah Listing'])} "
-        f"kendaraan ({segmen_terbanyak['Persentase']:.2f}%)."
-    )
-
-    st.markdown("**4. Komposisi Transmisi**")
-
-    if not tabel_trans.empty:
-        trans_top = tabel_trans.iloc[0]
-
-        st.write(
-            f"Jenis transmisi yang paling banyak ditemukan adalah "
-            f"**{trans_top['Kategori']}**, dengan proporsi "
-            f"{trans_top['Persentase']:.2f}%."
-        )
-
-    st.markdown("**5. Komposisi Bahan Bakar**")
-
-    if not tabel_bahan.empty:
-        bahan_top = tabel_bahan.iloc[0]
-
-        st.write(
-            f"Jenis bahan bakar yang paling banyak ditemukan adalah "
-            f"**{bahan_top['Kategori']}**, dengan proporsi "
-            f"{bahan_top['Persentase']:.2f}%."
-        )
-
     st.caption(
-        "Catatan: Seluruh interpretasi mengikuti data dan filter "
-        "yang sedang digunakan. Hasil ini merupakan eksplorasi "
-        "deskriptif dan tidak menunjukkan hubungan sebab-akibat."
+        "Catatan: Harga merupakan harga penawaran pada dataset, "
+        "bukan harga transaksi. Analisis ini bersifat deskriptif "
+        "dan tidak menunjukkan hubungan sebab-akibat."
     )
