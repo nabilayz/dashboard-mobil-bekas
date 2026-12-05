@@ -1,483 +1,1245 @@
-import streamlit as st
+
+import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
-from utilitas import WARNA, angka, rupiah_juta
+import streamlit as st
+
+from utilitas import WARNA, angka
 
 
-# Anggota 3 - Analisis Perbandingan Multi-Faktor (Versi Lengkap & Ramah Masyarakat Umum)
-def gabungan(df):
-    st.subheader("Panduan Cek Harga & Perbandingan Kelas Mobil Bekas")
-    st.write(
-        "Uji kewajaran harga penawaran penjual lewat **Meteran Harga**, lihat biaya naik kelas mobil, "
-        "dan adu langsung nilai guna antar merek pada spesifikasi yang setara."
-    )
+# =========================================================
+# 1. KONFIGURASI DAN HELPER
+# =========================================================
 
-    df_clean = df.copy()
-    df_clean["Transmisi_ID"] = df_clean["transmisi"].replace({"Automatic": "Matic", "Manual": "Manual"})
-    df_clean["BBM_ID"] = df_clean["tipe_bahan_bakar"].replace({
-        "Petrol": "Bensin",
-        "Diesel": "Diesel",
-        "Hybrid": "Hibrida",
-        "Electric": "Listrik"
-    })
+LABEL_TRANSMISI = {
+    "Automatic": "Otomatis",
+    "Manual": "Manual",
+    "Matic": "Otomatis",
+}
 
+LABEL_BAHAN_BAKAR = {
+    "Petrol": "Bensin",
+    "Diesel": "Diesel",
+    "Hybrid": "Hibrida",
+    "Electric": "Listrik",
+}
+
+
+def _siapkan_data(df):
+    data = df.copy()
+
+    # Harga
+    if "price_juta" not in data.columns and "price" in data.columns:
+        data["price_juta"] = (
+            pd.to_numeric(data["price"], errors="coerce") / 1_000_000
+        )
+
+    # Kolom numerik
+    kolom_numerik = [
+        "price_juta",
+        "year",
+        "engine_cc_clean",
+        "mileage_km",
+        "kapasitas_kursi",
+        "velg_depan_inci",
+        "lebar_mm",
+        "tangki_clean",
+        "panjang_mm",
+        "jarak_roda_mm",
+        "tinggi_mm",
+        "pintu",
+    ]
+
+    for kolom in kolom_numerik:
+        if kolom in data.columns:
+            data[kolom] = pd.to_numeric(
+                data[kolom],
+                errors="coerce"
+            )
+
+    # Transmisi: dukung dua kemungkinan nama kolom
+    if "transmisi" in data.columns:
+        kolom_transmisi = "transmisi"
+    elif "tipe_transmisi" in data.columns:
+        kolom_transmisi = "tipe_transmisi"
+    else:
+        kolom_transmisi = None
+
+    if kolom_transmisi:
+        data["Transmisi_ID"] = (
+            data[kolom_transmisi]
+            .replace(LABEL_TRANSMISI)
+        )
+
+    # Bahan bakar
+    if "tipe_bahan_bakar" in data.columns:
+        data["BBM_ID"] = (
+            data["tipe_bahan_bakar"]
+            .replace(LABEL_BAHAN_BAKAR)
+        )
+
+    # Pastikan kolom pendukung tersedia
+    if "engine_cc_clean" not in data.columns:
+        data["engine_cc_clean"] = np.nan
+
+    if "BBM_ID" not in data.columns:
+        data["BBM_ID"] = np.nan
+
+    if "Transmisi_ID" not in data.columns:
+        data["Transmisi_ID"] = np.nan
+
+    # Kategori kelas kendaraan
     def kategori_segmen(row):
-        if row["tipe_bahan_bakar"] == "Electric" or pd.isna(row["engine_cc_clean"]):
-            return "Mobil Listrik"
+        bbm = row["BBM_ID"]
         cc = row["engine_cc_clean"]
+
+        if bbm == "Listrik":
+            return "Mobil Listrik"
+
+        if pd.isna(cc) or cc <= 0:
+            return "Kapasitas Mesin Tidak Diketahui"
+
         if cc < 1500:
             return "Mobil Harian / Kompak (< 1.500 cc)"
+
         elif cc <= 2000:
             return "Mobil Keluarga Menengah (1.500–2.000 cc)"
-        else:
-            return "SUV Besar / Mewah (> 2.000 cc)"
 
-    df_clean["Segmen_Mobil"] = df_clean.apply(kategori_segmen, axis=1)
-    semua_merek = sorted(df_clean["brand"].dropna().unique())
-    opsi_trans = sorted(df_clean["Transmisi_ID"].dropna().unique())
-    opsi_segmen = sorted(df_clean["Segmen_Mobil"].dropna().unique())
-    opsi_bbm = sorted(df_clean["BBM_ID"].dropna().unique())
-    tahun_min, tahun_max = int(df_clean["year"].min()), int(df_clean["year"].max())
+        return "SUV Besar / Mewah (> 2.000 cc)"
 
-    # =========================================================================
-    # BAGIAN 1: METERAN CEK HARGA WAJAR (VONIS BLAK-BLAKAN)
-    # =========================================================================
-    st.markdown("### 1. Cek Harga Penawaran: Murah, Wajar, atau Kemahalan?")
-    st.caption("Pilih spesifikasi mobil yang sedang Anda incar (bisa pilih lebih dari satu merek atau tipe sekaligus) dan masukkan harga dari penjual.")
+    data["Segmen_Mobil"] = data.apply(
+        kategori_segmen,
+        axis=1
+    )
+
+    # Bersihkan harga
+    data = data.dropna(
+        subset=["price_juta", "brand"]
+    )
+
+    data = data[
+        (data["price_juta"] > 0)
+        & np.isfinite(data["price_juta"])
+    ].copy()
+
+    return data
+
+
+def _layout(fig, height=350):
+    fig.update_layout(
+        template="plotly_white",
+        height=height,
+        margin=dict(l=15, r=15, t=55, b=25),
+        font=dict(
+            family="Poppins, sans-serif",
+            size=11
+        ),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+    )
+
+    return fig
+
+
+def _format_harga(nilai):
+    if pd.isna(nilai):
+        return "N/A"
+
+    return f"Rp {angka(nilai, 1)} juta"
+
+
+def _korelasi(data, x, y="price_juta"):
+    pasangan = data[[x, y]].dropna()
+
+    if len(pasangan) < 3:
+        return np.nan, len(pasangan)
+
+    if pasangan[x].nunique() < 2 or pasangan[y].nunique() < 2:
+        return np.nan, len(pasangan)
+
+    nilai = pasangan.corr(
+        method="spearman"
+    ).iloc[0, 1]
+
+    return nilai, len(pasangan)
+
+
+def _kekuatan(nilai):
+    if pd.isna(nilai):
+        return "belum dapat ditentukan"
+
+    nilai = abs(nilai)
+
+    if nilai < 0.20:
+        return "sangat lemah"
+    elif nilai < 0.40:
+        return "lemah"
+    elif nilai < 0.60:
+        return "sedang"
+    elif nilai < 0.80:
+        return "kuat"
+
+    return "sangat kuat"
+
+
+def _pesan_kosong(pesan):
+    st.info(pesan)
+
+
+# =========================================================
+# 2. GABUNGAN ANALISIS MULTIFAKTOR
+# =========================================================
+
+def gabungan(df):
+
+    st.subheader("Analisis Perbandingan Multi-Faktor")
+
+    st.write(
+        "Bandingkan harga penawaran kendaraan berdasarkan "
+        "merek, kelas mesin, transmisi, tahun produksi, "
+        "dan jenis bahan bakar."
+    )
+
+    data = _siapkan_data(df)
+
+    if data.empty:
+        _pesan_kosong("Tidak tersedia data yang dapat dianalisis.")
+        return
+
+    if "year" not in data.columns:
+        _pesan_kosong("Kolom tahun produksi belum tersedia.")
+        return
+
+    data["year"] = pd.to_numeric(
+        data["year"],
+        errors="coerce"
+    )
+
+    data = data.dropna(
+        subset=["year"]
+    )
+
+    if data.empty:
+        _pesan_kosong("Data tahun produksi tidak tersedia.")
+        return
+
+    tahun_min = int(data["year"].min())
+    tahun_max = int(data["year"].max())
+
+    semua_merek = sorted(
+        data["brand"].dropna().unique().tolist()
+    )
+
+    opsi_trans = sorted(
+        data["Transmisi_ID"].dropna().unique().tolist()
+    )
+
+    opsi_segmen = sorted(
+        data["Segmen_Mobil"].dropna().unique().tolist()
+    )
+
+    opsi_bbm = sorted(
+        data["BBM_ID"].dropna().unique().tolist()
+    )
+
+    # =====================================================
+    # BAGIAN 1: METERAN HARGA
+    # =====================================================
+
+    st.markdown("### 1. Meteran Harga Penawaran")
+
+    st.caption(
+        "Bandingkan harga yang ditawarkan dengan distribusi "
+        "harga kendaraan sejenis di dalam dataset."
+    )
 
     with st.container(border=True):
-        c1, c2, c3 = st.columns([1.3, 1, 1.3])
-        default_merek = [m for m in ["Toyota", "Honda", "Nissan"] if m in semua_merek] or semua_merek[:3]
+
+        c1, c2, c3 = st.columns(3)
+
+        default_merek = [
+            m for m in ["Toyota", "Honda", "Nissan"]
+            if m in semua_merek
+        ] or semua_merek[:3]
 
         with c1:
             cek_merek = st.multiselect(
-                "Pilih Merek Mobil (Bisa > 1):",
+                "Merek kendaraan",
                 options=semua_merek,
                 default=default_merek,
-                key="cek_merek_multi"
-            )
-        with c2:
-            cek_trans = st.multiselect(
-                "Transmisi (Bisa > 1):",
-                options=opsi_trans,
-                default=opsi_trans,
-                key="cek_trans_multi"
-            )
-        with c3:
-            default_segmen = ["Mobil Keluarga Menengah (1.500–2.000 cc)"] if "Mobil Keluarga Menengah (1.500–2.000 cc)" in opsi_segmen else opsi_segmen[:1]
-            cek_segmen = st.multiselect(
-                "Ukuran / Kelas Mesin (Bisa > 1):",
-                options=opsi_segmen,
-                default=default_segmen,
-                key="cek_segmen_multi"
+                key="cek_merek_multi",
             )
 
-        c4, c5, c6 = st.columns([1.1, 1.3, 1])
+        with c2:
+            cek_trans = st.multiselect(
+                "Transmisi",
+                options=opsi_trans,
+                default=opsi_trans,
+                key="cek_trans_multi",
+            )
+
+        with c3:
+            default_segmen = [
+                "Mobil Keluarga Menengah (1.500–2.000 cc)"
+            ]
+
+            default_segmen = [
+                s for s in default_segmen if s in opsi_segmen
+            ] or opsi_segmen[:1]
+
+            cek_segmen = st.multiselect(
+                "Kelas kendaraan",
+                options=opsi_segmen,
+                default=default_segmen,
+                key="cek_segmen_multi",
+            )
+
+        c4, c5, c6 = st.columns(3)
+
         with c4:
             cek_bbm = st.multiselect(
-                "Bahan Bakar (Bisa > 1):",
+                "Bahan bakar",
                 options=opsi_bbm,
                 default=opsi_bbm,
-                key="cek_bbm_multi"
+                key="cek_bbm_multi",
             )
+
         with c5:
+            tahun_awal = max(tahun_min, 2016)
+
             cek_tahun = st.slider(
-                "Tahun Keluaran Mobil:",
+                "Rentang tahun produksi",
                 min_value=tahun_min,
                 max_value=tahun_max,
-                value=(max(tahun_min, 2016), tahun_max),
-                key="cek_tahun_multi"
+                value=(tahun_awal, tahun_max),
+                key="cek_tahun_multi",
             )
+
         with c6:
             harga_tawar = st.number_input(
-                "Harga Penawaran (Juta Rp):",
-                min_value=10,
+                "Harga penawaran (juta Rp)",
+                min_value=1,
                 max_value=15000,
                 value=150,
                 step=5,
-                key="cek_harga_tawar"
+                key="cek_harga_tawar",
             )
 
-        if not cek_merek or not cek_trans or not cek_segmen or not cek_bbm:
-            st.warning("Silakan pilih minimal satu pilihan pada setiap kotak di atas agar meteran bisa menghitung.")
+        if (
+            not cek_merek
+            or not cek_trans
+            or not cek_segmen
+            or not cek_bbm
+        ):
+            st.warning(
+                "Pilih minimal satu opsi pada setiap kategori "
+                "untuk menjalankan perbandingan."
+            )
+
         else:
-            pembanding = df_clean[
-                (df_clean["brand"].isin(cek_merek)) &
-                (df_clean["Transmisi_ID"].isin(cek_trans)) &
-                (df_clean["Segmen_Mobil"].isin(cek_segmen)) &
-                (df_clean["BBM_ID"].isin(cek_bbm)) &
-                (df_clean["year"].between(cek_tahun[0], cek_tahun[1]))
-            ]
+            pembanding = data[
+                data["brand"].isin(cek_merek)
+                & data["Transmisi_ID"].isin(cek_trans)
+                & data["Segmen_Mobil"].isin(cek_segmen)
+                & data["BBM_ID"].isin(cek_bbm)
+                & data["year"].between(
+                    cek_tahun[0],
+                    cek_tahun[1]
+                )
+            ].copy()
 
             if pembanding.empty:
-                st.error(
-                    f"**MOBIL DENGAN SPESIFIKASI INI TIDAK DITEMUKAN DI PASARAN!**\n\n"
-                    f"Tidak ada data mobil untuk kombinasi pilihan tersebut pada tahun **{cek_tahun[0]}–{cek_tahun[1]}**. "
-                    f"Coba perluas rentang tahun atau tambah pilihan merek dan ukuran mesin."
+                st.warning(
+                    "Belum ditemukan kendaraan dengan kombinasi "
+                    "spesifikasi tersebut. Coba perluas pilihan "
+                    "merek atau rentang tahun."
                 )
+
             else:
-                p_min = float(pembanding["price_juta"].min())
-                p25 = float(pembanding["price_juta"].quantile(0.25))
-                p50 = float(pembanding["price_juta"].median())
-                p75 = float(pembanding["price_juta"].quantile(0.75))
-                p_max = float(pembanding["price_juta"].max())
-                p_max_gauge = max(p75 * 1.4, float(harga_tawar) * 1.15, 100.0)
+                harga = pembanding["price_juta"]
 
-                label_merek = ", ".join(cek_merek[:3]) + (f" (+{len(cek_merek)-3} merek lain)" if len(cek_merek) > 3 else "")
+                p_min = float(harga.min())
+                p25 = float(harga.quantile(0.25))
+                p50 = float(harga.median())
+                p75 = float(harga.quantile(0.75))
+                p_max = float(harga.max())
 
-                col_gauge, col_hasil = st.columns([1.15, 1.25])
+                label_merek = ", ".join(cek_merek[:3])
+
+                if len(cek_merek) > 3:
+                    label_merek += f" (+{len(cek_merek) - 3} merek)"
+
+                st.markdown("#### Ringkasan Harga Pembanding")
+
+                k1, k2, k3, k4 = st.columns(4)
+
+                with k1:
+                    st.metric(
+                        "Harga minimum",
+                        _format_harga(p_min)
+                    )
+
+                with k2:
+                    st.metric(
+                        "Kuartil bawah",
+                        _format_harga(p25)
+                    )
+
+                with k3:
+                    st.metric(
+                        "Median harga",
+                        _format_harga(p50)
+                    )
+
+                with k4:
+                    st.metric(
+                        "Kuartil atas",
+                        _format_harga(p75)
+                    )
+
+                col_gauge, col_hasil = st.columns(
+                    [1.1, 1.2]
+                )
+
                 with col_gauge:
-                    fig_gauge = go.Figure(go.Indicator(
-                        mode="gauge+number+delta",
-                        value=harga_tawar,
-                        number={"prefix": "Rp ", "suffix": " jt", "font": {"size": 28}},
-                        delta={
-                            "reference": p50,
-                            "increasing": {"color": "#C0392B"},
-                            "decreasing": {"color": "#1E8449"},
-                            "valueformat": ".0f",
-                            "suffix": " jt dari Pasaran"
-                        },
-                        title={"text": f"Meteran Harga Pasaran ({label_merek})", "font": {"size": 14}},
-                        gauge={
-                            "axis": {"range": [0, p_max_gauge]},
-                            "bar": {"color": "#2C3E50"},
-                            "steps": [
-                                {"range": [0, p_min], "color": "#D7BDE2"},
-                                {"range": [p_min, p25], "color": "#ABEBC6"},
-                                {"range": [p25, p75], "color": "#F9E79F"},
-                                {"range": [p75, p_max_gauge], "color": "#F5B7B1"}
-                            ],
-                            "threshold": {
-                                "line": {"color": "#117A65", "width": 4},
-                                "thickness": 0.75,
-                                "value": p50
-                            }
-                        }
-                    ))
-                    fig_gauge.update_layout(height=280, margin=dict(l=20, r=20, t=45, b=10))
-                    st.plotly_chart(fig_gauge, use_container_width=True)
+
+                    batas_gauge = max(
+                        p_max * 1.15,
+                        harga_tawar * 1.15,
+                        100
+                    )
+
+                    fig_gauge = go.Figure(
+                        go.Indicator(
+                            mode="gauge+number",
+                            value=harga_tawar,
+                            number={
+                                "prefix": "Rp ",
+                                "suffix": " jt",
+                                "font": {"size": 25},
+                            },
+                            title={
+                                "text": "Harga Penawaran",
+                                "font": {"size": 14},
+                            },
+                            gauge={
+                                "axis": {
+                                    "range": [0, batas_gauge]
+                                },
+                                "bar": {
+                                    "color": WARNA[0]
+                                },
+                                "steps": [
+                                    {
+                                        "range": [0, p25],
+                                        "color": "#D4F2D9",
+                                    },
+                                    {
+                                        "range": [p25, p75],
+                                        "color": "#EDEEF5",
+                                    },
+                                    {
+                                        "range": [p75, batas_gauge],
+                                        "color": "#F8DDEB",
+                                    },
+                                ],
+                                "threshold": {
+                                    "line": {
+                                        "color": WARNA[3],
+                                        "width": 3,
+                                    },
+                                    "thickness": 0.8,
+                                    "value": p50,
+                                },
+                            },
+                        )
+                    )
+
+                    _layout(fig_gauge, 260)
+
+                    st.plotly_chart(
+                        fig_gauge,
+                        use_container_width=True,
+                    )
 
                 with col_hasil:
-                    st.markdown("#### Kesimpulan Harga Penawaran:")
+
+                    st.markdown("#### Posisi Harga Penawaran")
+
                     selisih = harga_tawar - p50
+
                     if harga_tawar < p_min:
-                        st.error(
-                            f"**TERLALU MURAH — HATI-HATI, TIDAK ADA HARGA SEGINI DI PASARAN!**\n\n"
-                            f"Untuk mobil dengan kriteria ini, **harga paling murah di pasaran saja mulai Rp {p_min:,.0f} juta** "
-                            f"(harga umum di pasaran sekitar **Rp {p50:,.0f} juta**). "
-                            f"Jika ada yang menawarkan **Rp {harga_tawar:,.0f} juta**, sebaiknya waspada—bisa jadi itu hanya **uang muka (DP) kredit**, iklan pancingan, atau mobil bekas tabrakan/banjir berat."
+                        st.warning(
+                            "**Di bawah harga terendah dalam sampel.**"
                         )
+
+                        penjelasan = (
+                            f"Harga penawaran {_format_harga(harga_tawar)} "
+                            f"berada di bawah harga minimum pembanding "
+                            f"({_format_harga(p_min)}). Periksa kembali "
+                            "kondisi kendaraan, kelengkapan dokumen, "
+                            "dan detail penawarannya."
+                        )
+
                     elif harga_tawar <= p25:
                         st.success(
-                            f"**ZONA HIJAU — HARGA MURAH & MENARIK!**\n\n"
-                            f"Harga **Rp {harga_tawar:,.0f} juta** memang ada di pasaran (unit termurah mulai **Rp {p_min:,.0f} juta**) "
-                            f"dan lebih hemat sekitar **Rp {abs(selisih):,.0f} juta** dibanding harga pasaran pada umumnya (**Rp {p50:,.0f} juta**). "
-                            f"Jika kondisi mesin dan surat-suratnya aman, unit ini layak segera diambil."
+                            "**Berada pada kelompok harga relatif rendah.**"
                         )
+
+                        penjelasan = (
+                            f"Harga penawaran berada di bawah atau "
+                            f"setara kuartil bawah. Selisih terhadap "
+                            f"median pembanding adalah "
+                            f"{_format_harga(abs(selisih))}."
+                        )
+
                     elif harga_tawar <= p75:
                         st.info(
-                            f"**ZONA KUNING — HARGA WAJAR SESUAI PASARAN**\n\n"
-                            f"Harga **Rp {harga_tawar:,.0f} juta** masih masuk kisaran harga normal di pasaran "
-                            f"(**Rp {p25:,.0f} – Rp {p75:,.0f} juta**, dengan patokan harga umum **Rp {p50:,.0f} juta**). "
-                            f"Anda tetap bisa mencoba menawar turun sekitar Rp 5–15 juta saat cek unit."
+                            "**Berada dalam rentang tengah pasar.**"
                         )
+
+                        penjelasan = (
+                            f"Harga penawaran berada di antara "
+                            f"kuartil bawah dan kuartil atas "
+                            f"({_format_harga(p25)}–{_format_harga(p75)})."
+                        )
+
                     else:
                         st.warning(
-                            f"**ZONA MERAH — KEMAHALAN DI ATAS HARGA PASARAN!**\n\n"
-                            f"Harga **Rp {harga_tawar:,.0f} juta** lebih mahal sekitar **Rp {selisih:,.0f} juta** dibanding harga pasaran pada umumnya (**Rp {p50:,.0f} juta**). "
-                            f"Harga setinggi ini hanya pantas jika mobilnya keluaran sangat baru, jarang dipakai (kilometer rendah), atau tipe paling mewah."
+                            "**Berada di atas kuartil atas.**"
                         )
+
+                        penjelasan = (
+                            f"Harga penawaran lebih tinggi daripada "
+                            f"75% observasi pembanding. Selisih terhadap "
+                            f"median adalah {_format_harga(selisih)}."
+                        )
+
+                    st.write(penjelasan)
+
                     st.caption(
-                        f"Panduan Warna: Ungu (< Rp {p_min:,.0f} jt: Tidak Wajar) • "
-                        f"Hijau (Rp {p_min:,.0f}–{p25:,.0f} jt: Murah) • "
-                        f"Kuning (Rp {p25:,.0f}–{p75:,.0f} jt: Wajar) • "
-                        f"Merah (> Rp {p75:,.0f} jt: Mahal). Dihitung dari {len(pembanding)} mobil sejenis."
+                        f"Pembanding: {len(pembanding):,} listing "
+                        f"untuk {label_merek}. "
+                        "Posisi harga bukan penilaian kondisi kendaraan "
+                        "atau jaminan kewajaran harga transaksi."
                     )
 
     st.divider()
 
-    # =========================================================================
-    # BAGIAN 2: TANGGA BIAYA NAIK KELAS & DEALER VS PERORANGAN
-    # =========================================================================
-    st.markdown("### 2. Berapa Tambahan Biaya untuk 'Naik Kelas' & Beli di Mana yang Lebih Murah?")
-    st.write(
-        "Grafik kiri membantu Anda menghitung selisih dana jika ingin naik dari mobil kecil ke mobil keluarga atau SUV besar. "
-        "Grafik kanan membandingkan selisih harga antara membeli di **Showroom/Dealer** dengan **Pemilik Langsung (Perorangan)**."
+    # =====================================================
+    # BAGIAN 2: PERBANDINGAN KELAS DAN PENJUAL
+    # =====================================================
+
+    st.markdown("### 2. Perbandingan Kelas Kendaraan dan Penjual")
+
+    st.caption(
+        "Lihat perbedaan median harga antar kelas kendaraan "
+        "serta kategori penjual berdasarkan listing yang tersedia."
     )
 
-    col_tangga, col_penjual = st.columns([1.2, 1])
+    col_tangga, col_penjual = st.columns(
+        [1.15, 1]
+    )
 
     with col_tangga:
-        df_tangga = df_clean[df_clean["Segmen_Mobil"] != "Mobil Listrik"].copy()
-        df_tangga["Kombinasi_Kelas"] = df_tangga["Segmen_Mobil"] + " • " + df_tangga["Transmisi_ID"]
-        ringkas_tangga = (
-            df_tangga.groupby("Kombinasi_Kelas", as_index=False)["price_juta"]
-            .median()
-            .sort_values("price_juta", ascending=True)
-        )
 
-        fig_tangga = px.bar(
-            ringkas_tangga,
-            x="price_juta",
-            y="Kombinasi_Kelas",
-            orientation="h",
-            text_auto=".0f",
-            title="Tangga Harga Pasaran dari Paling Hemat ke Kelas Mewah",
-            labels={"price_juta": "Patokan Harga Pasaran (Juta Rp)", "Kombinasi_Kelas": "Kelas Mobil & Transmisi"},
-            color="price_juta",
-            color_continuous_scale="Tealgrn"
-        )
-        fig_tangga.update_traces(texttemplate="Rp %{x:.0f} jt", textposition="outside")
-        fig_tangga.update_layout(height=400, coloraxis_showscale=False, xaxis_range=[0, ringkas_tangga["price_juta"].max() * 1.18])
-        st.plotly_chart(fig_tangga, use_container_width=True)
-        st.caption("**Tips Pembeli:** Berpindah dari mobil harian manual ke mobil keluarga matic membutuhkan tambahan dana puluhan juta rupiah, dan melonjak jauh lebih tinggi saat masuk ke kelas SUV besar di atas 2.000 cc.")
+        data_tangga = data[
+            data["Segmen_Mobil"].isin([
+                "Mobil Harian / Kompak (< 1.500 cc)",
+                "Mobil Keluarga Menengah (1.500–2.000 cc)",
+                "SUV Besar / Mewah (> 2.000 cc)",
+            ])
+        ].copy()
+
+        if not data_tangga.empty:
+
+            data_tangga["Kombinasi_Kelas"] = (
+                data_tangga["Segmen_Mobil"]
+                + " • "
+                + data_tangga["Transmisi_ID"].fillna("Tidak diketahui")
+            )
+
+            ringkas_tangga = (
+                data_tangga.groupby(
+                    "Kombinasi_Kelas",
+                    as_index=False
+                )["price_juta"]
+                .median()
+                .sort_values("price_juta")
+            )
+
+            fig_tangga = px.bar(
+                ringkas_tangga,
+                x="price_juta",
+                y="Kombinasi_Kelas",
+                orientation="h",
+                text="price_juta",
+                title="Median Harga Berdasarkan Kelas",
+                labels={
+                    "price_juta": "Median harga (juta Rp)",
+                    "Kombinasi_Kelas": "Kelas kendaraan",
+                },
+                color_discrete_sequence=[WARNA[0]],
+            )
+
+            fig_tangga.update_traces(
+                texttemplate="Rp %{x:.0f} jt",
+                textposition="outside",
+                cliponaxis=False,
+            )
+
+            _layout(
+                fig_tangga,
+                max(320, len(ringkas_tangga) * 42 + 100)
+            )
+
+            st.plotly_chart(
+                fig_tangga,
+                use_container_width=True,
+            )
+
+        else:
+            _pesan_kosong(
+                "Data kelas kendaraan belum tersedia."
+            )
 
     with col_penjual:
-        kolom_penjual = next((c for c in ["seller_type", "tipe_penjual", "penjual"] if c in df_clean.columns), None)
+
+        kolom_penjual = next(
+            (
+                kolom for kolom in [
+                    "seller_type",
+                    "tipe_penjual",
+                    "penjual",
+                ]
+                if kolom in data.columns
+            ),
+            None,
+        )
+
         if kolom_penjual:
-            df_penjual = df_clean[df_clean[kolom_penjual].notna()].copy()
-            df_penjual["Penjual_ID"] = df_penjual[kolom_penjual].replace({
-                "Dealer": "Showroom / Dealer",
-                "Private": "Pemilik Langsung (Perorangan)"
-            })
+
+            data_penjual = data.dropna(
+                subset=[kolom_penjual]
+            ).copy()
+
+            data_penjual["Penjual_ID"] = (
+                data_penjual[kolom_penjual]
+                .replace({
+                    "Dealer": "Dealer",
+                    "Private": "Pemilik langsung",
+                })
+            )
+
             ringkas_penjual = (
-                df_penjual.groupby(["Segmen_Mobil", "Penjual_ID"], as_index=False)["price_juta"]
+                data_penjual.groupby(
+                    ["Segmen_Mobil", "Penjual_ID"],
+                    as_index=False
+                )["price_juta"]
                 .median()
             )
-            fig_penjual = px.bar(
-                ringkas_penjual,
-                x="Segmen_Mobil",
-                y="price_juta",
-                color="Penjual_ID",
-                barmode="group",
-                text_auto=".0f",
-                title="Showroom vs Pemilik Langsung: Mana Lebih Hemat?",
-                labels={"Segmen_Mobil": "Kelas Mobil", "price_juta": "Harga Pasaran (Juta Rp)", "Penjual_ID": "Penjual"},
-                color_discrete_sequence=WARNA
-            )
-            fig_penjual.update_traces(texttemplate="Rp %{y:.0f} jt", textposition="outside")
-            fig_penjual.update_layout(height=400, xaxis_tickangle=-15, legend_title_text="Penjual")
-            st.plotly_chart(fig_penjual, use_container_width=True)
-            st.caption("**Tips Pembeli:** Membeli langsung dari pemilik perorangan umumnya lebih hemat dibanding showroom, namun dealer biasanya memberi kemudahan cicilan kredit dan jaminan surat-surat.")
+
+            if not ringkas_penjual.empty:
+
+                fig_penjual = px.bar(
+                    ringkas_penjual,
+                    x="Segmen_Mobil",
+                    y="price_juta",
+                    color="Penjual_ID",
+                    barmode="group",
+                    text="price_juta",
+                    title="Median Harga Berdasarkan Jenis Penjual",
+                    labels={
+                        "Segmen_Mobil": "Kelas kendaraan",
+                        "price_juta": "Median harga (juta Rp)",
+                        "Penjual_ID": "Jenis penjual",
+                    },
+                    color_discrete_sequence=WARNA,
+                )
+
+                fig_penjual.update_traces(
+                    texttemplate="Rp %{y:.0f} jt",
+                    textposition="outside",
+                    cliponaxis=False,
+                )
+
+                _layout(fig_penjual, 390)
+
+                fig_penjual.update_layout(
+                    xaxis_tickangle=-15
+                )
+
+                st.plotly_chart(
+                    fig_penjual,
+                    use_container_width=True,
+                )
+
+                st.caption(
+                    "Perbedaan median harga bersifat deskriptif. "
+                    "Komposisi tahun, kondisi, dan spesifikasi "
+                    "kendaraan dapat berbeda antar jenis penjual."
+                )
+
+            else:
+                _pesan_kosong(
+                    "Tidak tersedia data jenis penjual."
+                )
+
         else:
-            df_bbm_trans = (
-                df_clean.groupby(["BBM_ID", "Transmisi_ID"], as_index=False)["price_juta"]
+
+            data_bbm = (
+                data.dropna(
+                    subset=["BBM_ID", "Transmisi_ID"]
+                )
+                .groupby(
+                    ["BBM_ID", "Transmisi_ID"],
+                    as_index=False
+                )["price_juta"]
                 .median()
             )
-            fig_bbm = px.bar(
-                df_bbm_trans,
-                x="BBM_ID",
-                y="price_juta",
-                color="Transmisi_ID",
-                barmode="group",
-                text_auto=".0f",
-                title="Harga Pasaran per Jenis Bahan Bakar & Transmisi",
-                labels={"BBM_ID": "Bahan Bakar", "price_juta": "Harga Pasaran (Juta Rp)", "Transmisi_ID": "Transmisi"},
-                color_discrete_sequence=WARNA
-            )
-            fig_bbm.update_traces(texttemplate="Rp %{y:.0f} jt", textposition="outside")
-            fig_bbm.update_layout(height=400, legend_title_text="Transmisi")
-            st.plotly_chart(fig_bbm, use_container_width=True)
+
+            if not data_bbm.empty:
+
+                fig_bbm = px.bar(
+                    data_bbm,
+                    x="BBM_ID",
+                    y="price_juta",
+                    color="Transmisi_ID",
+                    barmode="group",
+                    text="price_juta",
+                    title="Median Harga Berdasarkan Bahan Bakar",
+                    labels={
+                        "BBM_ID": "Bahan bakar",
+                        "price_juta": "Median harga (juta Rp)",
+                        "Transmisi_ID": "Transmisi",
+                    },
+                    color_discrete_sequence=WARNA,
+                )
+
+                fig_bbm.update_traces(
+                    texttemplate="Rp %{y:.0f} jt",
+                    textposition="outside",
+                    cliponaxis=False,
+                )
+
+                _layout(fig_bbm, 390)
+
+                st.plotly_chart(
+                    fig_bbm,
+                    use_container_width=True,
+                )
+
+            else:
+                _pesan_kosong(
+                    "Data bahan bakar dan transmisi belum tersedia."
+                )
 
     st.divider()
 
-    # =========================================================================
-    # BAGIAN 3: ADU HARGA & RAPOR KUALITAS ANTAR MEREK (MULTI-FAKTOR)
-    # =========================================================================
-    st.markdown("### 3. Adu Harga & Rapor Kualitas Antar Merek pada Spesifikasi Setara")
-    st.write(
-        "Bandingkan merek pilihan Anda secara adil—tidak hanya dari **harganya**, tetapi juga **usia tahun** "
-        "dan **jarak tempuhnya** supaya Anda tahu mana merek yang paling *worth it*."
+    # =====================================================
+    # BAGIAN 3: ADU MEREK
+    # =====================================================
+
+    st.markdown("### 3. Adu Harga Antar Merek")
+
+    st.caption(
+        "Bandingkan merek pada rentang tahun, kelas mesin, "
+        "transmisi, dan bahan bakar yang sama."
     )
 
     with st.container(border=True):
-        merek_populer_default = [m for m in ["Toyota", "Honda", "Mitsubishi", "Suzuki", "Nissan", "Daihatsu"] if m in semua_merek] or semua_merek[:6]
-        f1, f2, f3 = st.columns([1.5, 1, 1.3])
+
+        populer = [
+            m for m in [
+                "Toyota",
+                "Honda",
+                "Mitsubishi",
+                "Suzuki",
+                "Nissan",
+                "Daihatsu",
+            ]
+            if m in semua_merek
+        ] or semua_merek[:6]
+
+        f1, f2, f3 = st.columns(3)
+
         with f1:
             adu_merek = st.multiselect(
-                "Pilih Merek yang Ingin Dibandingkan (Bisa > 1):",
+                "Pilih merek",
                 options=semua_merek,
-                default=merek_populer_default,
-                key="adu_merek_pilih"
-            )
-        with f2:
-            adu_trans = st.multiselect(
-                "Transmisi:",
-                options=opsi_trans,
-                default=["Matic"] if "Matic" in opsi_trans else opsi_trans,
-                key="adu_merek_trans"
-            )
-        with f3:
-            adu_segmen = st.multiselect(
-                "Ukuran / Kelas Mesin:",
-                options=opsi_segmen,
-                default=["Mobil Keluarga Menengah (1.500–2.000 cc)"] if "Mobil Keluarga Menengah (1.500–2.000 cc)" in opsi_segmen else opsi_segmen[:1],
-                key="adu_merek_segmen"
+                default=populer,
+                key="adu_merek_pilih",
             )
 
-        f4, f5 = st.columns([1, 1.5])
+        with f2:
+            default_trans = (
+                ["Otomatis"]
+                if "Otomatis" in opsi_trans
+                else opsi_trans
+            )
+
+            adu_trans = st.multiselect(
+                "Transmisi",
+                options=opsi_trans,
+                default=default_trans,
+                key="adu_merek_trans",
+            )
+
+        with f3:
+            default_segmen_adu = [
+                "Mobil Keluarga Menengah (1.500–2.000 cc)"
+            ]
+
+            default_segmen_adu = [
+                s for s in default_segmen_adu
+                if s in opsi_segmen
+            ] or opsi_segmen[:1]
+
+            adu_segmen = st.multiselect(
+                "Kelas kendaraan",
+                options=opsi_segmen,
+                default=default_segmen_adu,
+                key="adu_merek_segmen",
+            )
+
+        f4, f5 = st.columns(2)
+
         with f4:
             adu_bbm = st.multiselect(
-                "Bahan Bakar:",
+                "Bahan bakar",
                 options=opsi_bbm,
                 default=opsi_bbm,
-                key="adu_merek_bbm"
+                key="adu_merek_bbm",
             )
+
         with f5:
             adu_tahun = st.slider(
-                "Tahun Keluaran Mobil:",
+                "Rentang tahun produksi",
                 min_value=tahun_min,
                 max_value=tahun_max,
                 value=(max(tahun_min, 2017), tahun_max),
-                key="adu_merek_tahun"
+                key="adu_merek_tahun",
             )
 
-        if not adu_merek or not adu_trans or not adu_segmen or not adu_bbm:
-            st.warning("Silakan pilih minimal satu pilihan pada setiap kotak perbandingan di atas.")
-            return
-
-        df_setara = df_clean[
-            (df_clean["brand"].isin(adu_merek)) &
-            (df_clean["Transmisi_ID"].isin(adu_trans)) &
-            (df_clean["Segmen_Mobil"].isin(adu_segmen)) &
-            (df_clean["BBM_ID"].isin(adu_bbm)) &
-            (df_clean["year"].between(adu_tahun[0], adu_tahun[1]))
-        ]
-
-        ringkas_merek = (
-            df_setara.groupby("brand", as_index=False)
-            .agg(
-                Harga_Pasaran=("price_juta", "median"),
-                Jumlah_Unit=("price_juta", "count"),
-                Tahun_Umum=("year", "median"),
-                KM_Umum=("mileage_km", "median")
+        if (
+            not adu_merek
+            or not adu_trans
+            or not adu_segmen
+            or not adu_bbm
+        ):
+            st.warning(
+                "Pilih minimal satu opsi pada setiap kategori."
             )
-            .sort_values("Harga_Pasaran", ascending=True)
-        )
 
-        if len(ringkas_merek) < 2:
-            st.warning("Pilihan yang cocok kurang dari 2 merek. Coba tambah pilihan merek atau perluas rentang tahun keluarannya.")
         else:
-            col_bar_merek, col_rapor = st.columns([1.25, 1])
 
-            with col_bar_merek:
-                fig_merek = px.bar(
-                    ringkas_merek,
-                    x="Harga_Pasaran",
-                    y="brand",
-                    orientation="h",
-                    text_auto=".0f",
-                    hover_data={"Jumlah_Unit": True, "Tahun_Umum": ":.0f", "KM_Umum": ":,.0f", "Harga_Pasaran": ":.1f"},
-                    title=f"Patokan Harga Pasaran ({', '.join(adu_trans)} • {adu_tahun[0]}–{adu_tahun[1]})",
-                    labels={
-                        "Harga_Pasaran": "Patokan Harga Pasaran (Juta Rp)",
-                        "brand": "Merek Mobil",
-                        "Jumlah_Unit": "Jumlah Unit",
-                        "Tahun_Umum": "Tahun Umum",
-                        "KM_Umum": "Jarak Tempuh Umum (km)"
-                    },
-                    color="Harga_Pasaran",
-                    color_continuous_scale="Tealgrn"
+            data_setara = data[
+                data["brand"].isin(adu_merek)
+                & data["Transmisi_ID"].isin(adu_trans)
+                & data["Segmen_Mobil"].isin(adu_segmen)
+                & data["BBM_ID"].isin(adu_bbm)
+                & data["year"].between(
+                    adu_tahun[0],
+                    adu_tahun[1]
                 )
-                fig_merek.update_traces(texttemplate="Rp %{x:.0f} jt", textposition="outside")
-                fig_merek.update_layout(
-                    height=max(360, len(ringkas_merek) * 44),
-                    coloraxis_showscale=False,
-                    xaxis_range=[0, ringkas_merek["Harga_Pasaran"].max() * 1.22]
-                )
-                st.plotly_chart(fig_merek, use_container_width=True)
+            ].copy()
 
-            with col_rapor:
-                st.markdown("**Rapor Perbandingan Lengkap (Harga + Tahun + KM):**")
-                rapor_tampil = ringkas_merek.copy()
-                rapor_tampil["Harga"] = rapor_tampil["Harga_Pasaran"].apply(lambda x: f"Rp {x:,.0f} jt")
-                rapor_tampil["Tahun Umum"] = rapor_tampil["Tahun_Umum"].apply(lambda x: f"{int(round(x))}")
-                rapor_tampil["KM Umum"] = rapor_tampil["KM_Umum"].apply(lambda x: f"{x/1000:,.0f} rb km")
-                rapor_tampil["Catatan Data"] = rapor_tampil["Jumlah_Unit"].apply(
-                    lambda n: f"{int(n)} unit (Data terbatas)" if n < 5 else f"{int(n)} unit"
+            ringkas_merek = (
+                data_setara.groupby(
+                    "brand",
+                    as_index=False
                 )
-                st.dataframe(
-                    rapor_tampil[["brand", "Harga", "Tahun Umum", "KM Umum", "Catatan Data"]].rename(columns={"brand": "Merek"}),
-                    use_container_width=True,
-                    hide_index=True
+                .agg(
+                    Harga_Pasaran=("price_juta", "median"),
+                    Jumlah_Unit=("price_juta", "count"),
+                    Tahun_Umum=("year", "median"),
+                    KM_Umum=("mileage_km", "median"),
                 )
-
-            termurah = ringkas_merek.iloc[0]
-            termahal = ringkas_merek.iloc[-1]
-            selisih_merek = termahal["Harga_Pasaran"] - termurah["Harga_Pasaran"]
-            persen_hemat = (selisih_merek / termahal["Harga_Pasaran"]) * 100 if termahal["Harga_Pasaran"] > 0 else 0
-
-            st.success(
-                f"**Kesimpulan Adu Merek:** Memilih **{termurah['brand']}** (sekitar **Rp {termurah['Harga_Pasaran']:,.0f} juta**, tahun umum **{int(round(termurah['Tahun_Umum']))}**, "
-                f"KM umum **{termurah['KM_Umum']/1000:,.0f} rb km**) dibanding **{termahal['brand']}** (sekitar **Rp {termahal['Harga_Pasaran']:,.0f} juta**, "
-                f"tahun umum **{int(round(termahal['Tahun_Umum']))}**) dapat menghemat **Rp {selisih_merek:,.0f} juta ({persen_hemat:.0f}% lebih murah)** untuk spesifikasi mesin dan transmisi yang setara!"
+                .sort_values(
+                    "Harga_Pasaran",
+                    ascending=True
+                )
             )
 
+            if len(ringkas_merek) < 2:
+
+                st.warning(
+                    "Data yang sesuai belum mencukupi untuk "
+                    "membandingkan minimal dua merek. "
+                    "Coba perluas pilihan atau rentang tahun."
+                )
+
+            else:
+
+                col_bar, col_rapor = st.columns(
+                    [1.2, 1]
+                )
+
+                with col_bar:
+
+                    fig_merek = px.bar(
+                        ringkas_merek,
+                        x="Harga_Pasaran",
+                        y="brand",
+                        orientation="h",
+                        text="Harga_Pasaran",
+                        color="Harga_Pasaran",
+                        color_continuous_scale=[
+                            WARNA[1],
+                            "#EDEEF5",
+                            WARNA[0],
+                        ],
+                        title="Median Harga Antar Merek",
+                        labels={
+                            "Harga_Pasaran": "Median harga (juta Rp)",
+                            "brand": "Merek",
+                        },
+                    )
+
+                    fig_merek.update_traces(
+                        texttemplate="Rp %{x:.0f} jt",
+                        textposition="outside",
+                        cliponaxis=False,
+                    )
+
+                    _layout(
+                        fig_merek,
+                        max(320, len(ringkas_merek) * 42 + 100)
+                    )
+
+                    fig_merek.update_layout(
+                        coloraxis_showscale=False
+                    )
+
+                    st.plotly_chart(
+                        fig_merek,
+                        use_container_width=True,
+                    )
+
+                with col_rapor:
+
+                    st.markdown("#### Rapor Perbandingan")
+
+                    rapor = ringkas_merek.copy()
+
+                    rapor["Median Harga"] = (
+                        rapor["Harga_Pasaran"]
+                        .apply(_format_harga)
+                    )
+
+                    rapor["Tahun Median"] = (
+                        rapor["Tahun_Umum"]
+                        .round()
+                        .astype("Int64")
+                    )
+
+                    rapor["Median Jarak"] = (
+                        rapor["KM_Umum"]
+                        .apply(
+                            lambda x: (
+                                f"{angka(x / 1000, 0)} rb km"
+                                if pd.notna(x)
+                                else "N/A"
+                            )
+                        )
+                    )
+
+                    rapor["Jumlah Listing"] = (
+                        rapor["Jumlah_Unit"]
+                        .astype(int)
+                    )
+
+                    st.dataframe(
+                        rapor[
+                            [
+                                "brand",
+                                "Median Harga",
+                                "Tahun Median",
+                                "Median Jarak",
+                                "Jumlah Listing",
+                            ]
+                        ].rename(
+                            columns={"brand": "Merek"}
+                        ),
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+
+                termurah = ringkas_merek.iloc[0]
+                termahal = ringkas_merek.iloc[-1]
+
+                selisih = (
+                    termahal["Harga_Pasaran"]
+                    - termurah["Harga_Pasaran"]
+                )
+
+                st.info(
+                    f"Pada kombinasi spesifikasi dan rentang tahun "
+                    f"yang dipilih, median harga {termurah['brand']} "
+                    f"adalah {_format_harga(termurah['Harga_Pasaran'])}, "
+                    f"sedangkan {termahal['brand']} "
+                    f"{_format_harga(termahal['Harga_Pasaran'])}. "
+                    f"Selisih median keduanya sebesar "
+                    f"{_format_harga(selisih)}."
+                )
+
+                st.caption(
+                    "Perbandingan ini berdasarkan listing yang tersedia. "
+                    "Jumlah observasi dan kondisi unit dapat memengaruhi "
+                    "hasil perbandingan."
+                )
+
+
+# =========================================================
+# 3. ANALISIS KORELASI MULTIFAKTOR
+# =========================================================
 
 def korelasi(df):
-    st.subheader("Faktor Apa yang Paling Menentukan Harga Mobil Bekas?")
+
+    st.subheader("Hubungan Spesifikasi Kendaraan dengan Harga")
+
     st.write(
-        "Grafik peringkat ini menunjukkan seberapa kuat pengaruh setiap fitur mobil dalam menaikkan atau menurunkan harga jualnya."
+        "Analisis ini menunjukkan arah dan kekuatan hubungan "
+        "antara karakteristik kendaraan dengan harga penawaran "
+        "menggunakan korelasi Spearman."
     )
 
-    kecualikan_anomali = st.checkbox(
-        "Gunakan data ukuran bodi yang sudah bersih (abaikan data ukuran tidak wajar)",
-        value=True,
-        key="corr_kecualikan_anomali"
-    )
+    data = _siapkan_data(df)
 
-    df_corr = df.copy()
-    if kecualikan_anomali and "flag_dimensi" in df_corr.columns:
-        df_corr = df_corr[~df_corr["flag_dimensi"]]
+    if data.empty:
+        _pesan_kosong("Tidak tersedia data untuk analisis korelasi.")
+        return
+
+    # -----------------------------------------------------
+    # FILTER ANOMALI
+    # -----------------------------------------------------
+
+    if "flag_dimensi" in data.columns:
+
+        kecualikan_anomali = st.checkbox(
+            "Kecualikan data ukuran bodi yang ditandai tidak wajar",
+            value=True,
+            key="corr_kecualikan_anomali",
+        )
+
+        if kecualikan_anomali:
+            data["flag_dimensi"] = (
+                data["flag_dimensi"]
+                .fillna(False)
+                .astype(bool)
+            )
+
+            data = data[
+                ~data["flag_dimensi"]
+            ].copy()
+
+    # -----------------------------------------------------
+    # DAFTAR FAKTOR
+    # -----------------------------------------------------
 
     peta_faktor = {
-        "engine_cc_clean": "Kapasitas Mesin (cc)",
-        "lebar_mm": "Lebar Bodi Mobil",
-        "velg_depan_inci": "Ukuran Velg Roda",
-        "tangki_clean": "Kapasitas Tangki BBM",
-        "panjang_mm": "Panjang Bodi Mobil",
-        "jarak_roda_mm": "Jarak Roda (Wheelbase)",
-        "year": "Tahun Keluaran Lebih Muda",
-        "tinggi_mm": "Tinggi Bodi Mobil",
-        "kapasitas_kursi": "Jumlah Kursi Penumpang",
-        "mileage_km": "Jarak Tempuh Pemakaian (KM)",
-        "pintu": "Jumlah Pintu"
+        "engine_cc_clean": "Kapasitas mesin (CC)",
+        "lebar_mm": "Lebar bodi",
+        "velg_depan_inci": "Ukuran velg depan",
+        "tangki_clean": "Kapasitas tangki",
+        "panjang_mm": "Panjang bodi",
+        "jarak_roda_mm": "Jarak sumbu roda",
+        "year": "Tahun produksi",
+        "tinggi_mm": "Tinggi bodi",
+        "kapasitas_kursi": "Kapasitas kursi",
+        "mileage_km": "Jarak tempuh",
+        "pintu": "Jumlah pintu",
     }
 
-    kolom_ada = [k for k in peta_faktor if k in df_corr.columns]
-    nilai_corr = df_corr[kolom_ada].corrwith(df_corr["price_juta"]).dropna()
+    kolom_tersedia = [
+        kolom
+        for kolom in peta_faktor
+        if kolom in data.columns
+    ]
 
-    df_faktor = pd.DataFrame({
-        "Faktor": [peta_faktor[k] for k in nilai_corr.index],
-        "Kekuatan_Pengaruh": nilai_corr.values
-    }).sort_values("Kekuatan_Pengaruh", ascending=True)
+    if not kolom_tersedia:
+        _pesan_kosong(
+            "Tidak ditemukan variabel spesifikasi kendaraan "
+            "yang dapat dianalisis."
+        )
+        return
 
-    df_faktor["Arah"] = df_faktor["Kekuatan_Pengaruh"].apply(
-        lambda x: "Menaikkan Harga (Semakin Besar = Makin Mahal)" if x >= 0 else "Menurunkan Harga (Semakin Tinggi = Makin Murah)"
+    # Pastikan seluruh faktor numerik
+    for kolom in kolom_tersedia:
+        data[kolom] = pd.to_numeric(
+            data[kolom],
+            errors="coerce"
+        )
+
+    # -----------------------------------------------------
+    # HITUNG KORELASI
+    # -----------------------------------------------------
+
+    hasil = []
+
+    for kolom in kolom_tersedia:
+
+        nilai, jumlah = _korelasi(
+            data,
+            kolom,
+            "price_juta"
+        )
+
+        if pd.notna(nilai):
+
+            hasil.append({
+                "Faktor": peta_faktor[kolom],
+                "Kolom": kolom,
+                "Korelasi": nilai,
+                "Jumlah Data": jumlah,
+            })
+
+    df_faktor = pd.DataFrame(hasil)
+
+    if df_faktor.empty:
+        _pesan_kosong(
+            "Jumlah data valid belum mencukupi untuk "
+            "menghitung korelasi."
+        )
+        return
+
+    df_faktor = df_faktor.sort_values(
+        "Korelasi",
+        ascending=True
     )
+
+    df_faktor["Arah"] = np.where(
+        df_faktor["Korelasi"] >= 0,
+        "Positif",
+        "Negatif",
+    )
+
+    # -----------------------------------------------------
+    # VISUALISASI
+    # -----------------------------------------------------
+
+    st.markdown("#### Peringkat Korelasi Faktor")
 
     fig_faktor = px.bar(
         df_faktor,
-        x="Kekuatan_Pengaruh",
+        x="Korelasi",
         y="Faktor",
         color="Arah",
         orientation="h",
-        text_auto=".2f",
-        labels={
-            "Kekuatan_Pengaruh": "Seberapa Kuat Pengaruhnya (-1 s.d. +1)",
-            "Faktor": "Fitur / Spesifikasi Mobil",
-            "Arah": "Dampak ke Harga"
+        text="Korelasi",
+        color_discrete_map={
+            "Positif": WARNA[0],
+            "Negatif": WARNA[3],
         },
-        color_discrete_sequence=[WARNA[1], WARNA[0]]
+        labels={
+            "Korelasi": "Koefisien Spearman",
+            "Faktor": "Karakteristik kendaraan",
+            "Arah": "Arah hubungan",
+        },
+        title="Korelasi Spearman dengan Harga",
     )
-    fig_faktor.update_traces(textposition="outside")
-    fig_faktor.update_layout(height=480, legend_title_text="Dampak ke Harga", xaxis_range=[-0.6, 0.85])
-    st.plotly_chart(fig_faktor, use_container_width=True)
+
+    fig_faktor.update_traces(
+        texttemplate="%{x:.2f}",
+        textposition="outside",
+        cliponaxis=False,
+    )
+
+    fig_faktor.add_vline(
+        x=0,
+        line_dash="dash",
+        line_color="#777777",
+    )
+
+    _layout(
+        fig_faktor,
+        max(350, len(df_faktor) * 38 + 100)
+    )
+
+    fig_faktor.update_layout(
+        xaxis_range=[
+            min(-1, df_faktor["Korelasi"].min() - 0.15),
+            max(1, df_faktor["Korelasi"].max() + 0.15),
+        ],
+        legend_title_text="Arah hubungan",
+    )
+
+    st.plotly_chart(
+        fig_faktor,
+        use_container_width=True,
+    )
+
+    # -----------------------------------------------------
+    # INTERPRETASI DINAMIS
+    # -----------------------------------------------------
+
+    terkuat = df_faktor.loc[
+        df_faktor["Korelasi"].abs().idxmax()
+    ]
+
+    terlemah = df_faktor.loc[
+        df_faktor["Korelasi"].abs().idxmin()
+    ]
+
+    st.markdown("#### Insight Analisis")
+
+    c1, c2 = st.columns(2)
+
+    with c1:
+        st.metric(
+            "Hubungan paling kuat",
+            terkuat["Faktor"],
+            f"{terkuat['Korelasi']:.3f}",
+        )
+
+    with c2:
+        st.metric(
+            "Hubungan paling lemah",
+            terlemah["Faktor"],
+            f"{terlemah['Korelasi']:.3f}",
+        )
+
+    arah_kuat = (
+        "positif"
+        if terkuat["Korelasi"] > 0
+        else "negatif"
+        if terkuat["Korelasi"] < 0
+        else "tidak menunjukkan arah"
+    )
 
     st.info(
-        "**Kesimpulan Mudah Dipahami:**\n"
-        "- **Faktor yang Bikin Harga Mahal (Batang ke Kanan):** **Kapasitas mesin (cc)** serta **ukuran bodi dan velg** yang besar adalah penentu utama harga tinggi (seperti pada SUV besar dan mobil mewah).\n"
-        "- **Faktor yang Bikin Harga Turun (Batang ke Kiri):** Semakin tinggi **jarak tempuh (KM)** pemakaian, harga jual mobil semakin turun. Selain itu, jumlah kursi dan pintu berada di sisi kiri karena mobil mewah atau mobil sport umumnya hanya memiliki 2–4 kursi, sedangkan mobil keluarga 7 kursi harganya justru lebih terjangkau."
+        f"Faktor dengan hubungan paling kuat terhadap harga "
+        f"adalah **{terkuat['Faktor']}**, dengan koefisien "
+        f"Spearman **{terkuat['Korelasi']:.3f}**. "
+        f"Hubungannya bersifat {arah_kuat} dengan kekuatan "
+        f"{_kekuatan(terkuat['Korelasi'])}."
     )
+
+    st.caption(
+        "Korelasi positif berarti kedua variabel cenderung "
+        "bergerak searah, sedangkan korelasi negatif berarti "
+        "keduanya cenderung bergerak berlawanan arah. "
+        "Korelasi tidak membuktikan hubungan sebab-akibat."
+    )
+
+    with st.expander("Lihat tabel hasil korelasi"):
+
+        tabel = df_faktor[
+            [
+                "Faktor",
+                "Korelasi",
+                "Arah",
+                "Jumlah Data",
+            ]
+        ].copy()
+
+        tabel["Korelasi"] = (
+            tabel["Korelasi"].round(3)
+        )
+
+        st.dataframe(
+            tabel,
+            use_container_width=True,
+            hide_index=True,
+        )
